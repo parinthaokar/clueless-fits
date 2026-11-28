@@ -42,13 +42,14 @@ const initialState: StoreState = {
   modelStyle: null,
   skinTone: SKIN_TONES[2],
   hairColor: DEFAULT_HAIR,
-  seed: 2,
+  seed: 3,
 };
 
 // Demo pieces added after people may already have a stored closet. Each is added once to a
 // stored closet that predates it, so a piece the user later removes stays removed.
 const SEED_ADDITIONS: { seed: number; ids: string[] }[] = [
   { seed: 2, ids: ["i25", "i26", "i27"] }, // v6 grey suit and tortoiseshell glasses
+  { seed: 3, ids: ["i28", "i29", "i30", "i31", "i32", "i33", "i34", "i35", "i36", "i37", "i38", "i39"] }, // menswear
 ];
 
 function withSeedAdditions(closet: ClothingItem[], seenSeed: number) {
