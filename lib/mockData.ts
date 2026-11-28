@@ -71,6 +71,19 @@ export const wardrobeItems: ClothingItem[] = [
   piece("i25", "Grey Double-Breasted Blazer", "Outerwear", "dbblazer", "slate", "2026-08-02"),
   piece("i26", "Grey Wide-Leg Trousers", "Bottoms", "suitpants", "slate", "2026-08-02"),
   piece("i27", "Tortoiseshell Glasses", "Accessories", "glasses", "tortoise", "2026-07-29"),
+  // Menswear from the catalog, so the closet isn't women's clothes only
+  piece("i28", "Navy Slim-Fit Dress Shirt", "Tops", "shirt", "navy", "2026-11-20"),
+  piece("i29", "Light Blue Oxford Shirt", "Tops", "shirt", "blue", "2026-11-19"),
+  piece("i30", "White Short-Sleeve Button-Up", "Tops", "shirt", "white", "2026-11-18"),
+  piece("i31", "White Oxford Shirt", "Tops", "shirt", "white", "2026-11-17"),
+  piece("i32", "Stone Chinos", "Bottoms", "trousers", "stone", "2026-11-16"),
+  piece("i33", "Light-Wash Slim Jeans", "Bottoms", "jeans", "denim", "2026-11-15"),
+  piece("i34", "Black Straight Jeans", "Bottoms", "jeans", "black", "2026-11-14"),
+  piece("i35", "Grey Overcoat", "Outerwear", "jacket", "slate", "2026-11-13"),
+  piece("i36", "Black Overcoat", "Outerwear", "jacket", "black", "2026-11-12"),
+  piece("i37", "Red Bomber Jacket", "Outerwear", "jacket", "red", "2026-11-11"),
+  piece("i38", "Black Oxford Shoes", "Shoes", "loafers", "black", "2026-11-10"),
+  piece("i39", "Black Leather Sneakers", "Shoes", "sneakers", "black", "2026-11-09"),
 ];
 
 export const byId = (id: string) => wardrobeItems.find((i) => i.id === id);
