@@ -7,19 +7,24 @@ export const garmentColors = {
   black: "#2b2724",
   grey: "#b9b4ab",
   slate: "#9a9da2", // the v6 grey suit
+  charcoal: "#58585b", // the charcoal peacoat
   tortoise: "#bdb79c", // tortoiseshell frames (drawn with their mottled pattern)
   mustard: "#f6c544",
   pink: "#f6a5c0",
+  rose: "#d4a5a8", // dusty rose (the slip dress)
+  mauve: "#8e8290", // the mauve-grey pleated skirt
   raspberry: "#c2185b",
-  red: "#d64545",
+  red: "#c84641",
   lavender: "#c9b3f0",
-  denim: "#8fb6e8",
+  denim: "#a3b6cc", // light wash
   blue: "#6f9fdc",
+  lightblue: "#c9d9ea", // pale oxford blue
   navy: "#2f3e63",
   green: "#7fb069",
   brown: "#8a5a3c",
+  burgundy: "#6b2f35",
   tan: "#d8b98c",
-  camel: "#c79a6b",
+  camel: "#d09a62",
   stone: "#d9ccb6",
 } as const;
 
@@ -36,7 +41,7 @@ export const colorNames = Object.keys(garmentColors) as ColorName[];
 export const defaultKind: Record<Category, GarmentKind> = {
   Tops: "tee",
   Bottoms: "trousers",
-  Dresses: "dress",
+  Dresses: "shiftdress", // a plain sleeveless dress until the name says otherwise
   Outerwear: "blazer",
   Shoes: "sneakers",
   Bags: "bag",

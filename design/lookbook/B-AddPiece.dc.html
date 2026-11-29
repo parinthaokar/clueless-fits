@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>B · Lookbook add a piece</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&amp;family=Inter:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1d1a16}a:hover{color:#c2185b}
+.plaidband{background-color:#f6c544;background-image:repeating-linear-gradient(90deg,transparent 0 18px,rgba(29,26,22,.5) 18px 21px,transparent 21px 36px,rgba(194,24,91,.5) 36px 37px,transparent 37px 54px),repeating-linear-gradient(0deg,transparent 0 18px,rgba(29,26,22,.5) 18px 21px,transparent 21px 54px)}
+input,select,textarea{font:inherit;color:#1d1a16}
+</style>
+</helmet>
+<div style="min-height: 900px; background: #fbf8f2; font-family: Inter, system-ui, sans-serif; color: #1d1a16">
+  <div class="plaidband" aria-hidden="true" style="height: 10px"></div>
+  <header style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 22px 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; border-bottom: 1px solid #1d1a16">
+    <nav aria-label="Main" style="display: flex; flex-wrap: wrap; gap: 4px 26px; font-size: 13px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase">
+      <a href="#" aria-current="page" style="text-decoration: none; color: #c2185b; font-weight: 700; border-bottom: 2px solid #c2185b">Wardrobe</a>
+      <a href="#" style="text-decoration: none">Stylist</a>
+      <a href="#" style="text-decoration: none">Fitting Room</a>
+      <a href="#" style="text-decoration: none">Saved</a>
+    </nav>
+    <span style="font-family: 'DM Serif Display', serif; font-size: 30px">Clueless Closet</span>
+    <span style="font-size: 13px; letter-spacing: .08em; color: #4d4842">58°F · CHARLOTTE</span>
+  </header>
+
+  <main style="max-width: 1280px; margin: 0 auto; box-sizing: border-box; padding: 28px 48px 48px">
+    <a href="#" style="font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; color: #4d4842">← Back to closet</a>
+    <div style="display: flex; flex-wrap: wrap; gap: 48px; margin-top: 18px; align-items: flex-start">
+      <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+        <h1 style="margin: 0; font-family: 'DM Serif Display', serif; font-weight: 400; font-size: 52px; line-height: 1">Add a <em>piece</em></h1>
+        <div style="height: 440px; background: #ffffff; border: 1.5px dashed #1d1a16; border-radius: 200px 200px 0 0; display: flex; align-items: center; justify-content: center; position: relative">
+          <img src="/_blob/52ec3e80b72dc640bbc66d17841a0cca" alt="Photo of the new piece: a grey double-breasted blazer" style="width: 70%; height: auto">
+        </div>
+        <label style="align-self: flex-start; border: 1.5px solid #1d1a16; border-radius: 999px; padding: 12px 22px; font-weight: 700; font-size: 14px; cursor: pointer">Change photo<input type="file" accept="image/*" style="display: none"></label>
+      </div>
+
+      <form style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <label for="b-name" style="font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #4d4842">NAME (REQUIRED)</label>
+          <input id="b-name" value="Grey double-breasted blazer" style="border: 0; border-bottom: 1.5px solid #1d1a16; background: transparent; padding: 10px 0; font-family: 'DM Serif Display', serif; font-size: 26px">
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <label for="b-desc" style="font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #4d4842">DESCRIPTION (OPTIONAL)</label>
+          <input id="b-desc" value="Wool blend, six buttons, peak lapels" style="border: 0; border-bottom: 1px solid #d9d2c4; background: transparent; padding: 10px 0; font-size: 16px">
+        </div>
+        <button type="button" style="align-self: flex-start; background: #1d1a16; color: #fbf8f2; border: 0; border-radius: 999px; padding: 14px 26px; font-weight: 700; font-size: 15px">Tag it</button>
+
+        <section aria-label="Suggested category" style="background: #ffffff; border-top: 3px solid #f6c544; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px">
+          <p style="margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #c2185b">TAGGED FROM THE NAME</p>
+          <div style="display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; gap: 10px; align-items: center; font-size: 14px">
+            <span style="font-weight: 700">Outerwear</span>
+            <span style="height: 10px; background: #f0eadf; border-radius: 999px; display: block"><span style="display: block; width: 91%; height: 100%; background: #c2185b; border-radius: 999px"></span></span>
+            <span style="text-align: right; font-weight: 700">91%</span>
+            <span>Tops</span>
+            <span style="height: 10px; background: #f0eadf; border-radius: 999px; display: block"><span style="display: block; width: 6%; height: 100%; background: #2a78d6; border-radius: 999px"></span></span>
+            <span style="text-align: right">6%</span>
+            <span>Dresses</span>
+            <span style="height: 10px; background: #f0eadf; border-radius: 999px; display: block"><span style="display: block; width: 2%; height: 100%; background: #2a78d6; border-radius: 999px"></span></span>
+            <span style="text-align: right">2%</span>
+          </div>
+        </section>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="b-cat" style="font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #4d4842">CATEGORY</label>
+            <select id="b-cat" style="border: 1.5px solid #1d1a16; border-radius: 999px; background: #ffffff; padding: 10px 14px; min-height: 44px"><option>Outerwear</option><option>Tops</option><option>Bottoms</option><option>Dresses</option><option>Shoes</option><option>Bags</option><option>Accessories</option></select>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="b-color" style="font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #4d4842">COLOR</label>
+            <select id="b-color" style="border: 1.5px solid #1d1a16; border-radius: 999px; background: #ffffff; padding: 10px 14px; min-height: 44px"><option>Slate</option><option>Black</option><option>White</option><option>Camel</option></select>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="b-pattern" style="font-size: 11px; font-weight: 700; letter-spacing: .14em; color: #4d4842">PATTERN</label>
+            <select id="b-pattern" style="border: 1.5px solid #1d1a16; border-radius: 999px; background: #ffffff; padding: 10px 14px; min-height: 44px"><option>Solid</option><option>Plaid</option><option>Stripe</option></select>
+          </div>
+        </div>
+        <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #4d4842; font-style: italic">We tag from the item's name: every catalog item had one, while about 70% had no title or description.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px">
+          <button type="submit" style="background: #c2185b; color: #ffffff; border: 0; border-radius: 999px; padding: 14px 28px; font-weight: 700; font-size: 15px">Save to closet</button>
+          <button type="button" style="background: transparent; border: 1.5px solid #1d1a16; border-radius: 999px; padding: 13px 26px; font-weight: 700; font-size: 15px">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

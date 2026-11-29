@@ -1,7 +1,7 @@
 "use client";
 
 // Shared client store: closet items, saved looks (with ratings) and the chosen model style,
-// skin tone and hair colour.
+// skin tone, hair colour and hairstyle (one per body).
 //
 // Signed out (or Supabase not configured): kept in localStorage so it survives reloads.
 // - Starts from the mock data in lib/mockData.ts when storage is empty (or unreadable).
@@ -18,9 +18,10 @@ import { DEMO_PHOTOS } from "./demoPhotos";
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_HAIR, HAIR_COLORS, SKIN_TONES, type HairColor, type SkinTone } from "@/components/Model";
 import { savedOutfits, wardrobeItems } from "./mockData";
+import { DEFAULT_HAIRSTYLES, currentHairstyleId, isHairstyleFor, type Hairstyle, type Hairstyles } from "@/components/hairstyles";
 import type { Appearance } from "./outfit";
 import { fromSignInLink, PHOTO_BUCKET, supabase } from "./supabase";
-import type { Category, ClothingItem, GarmentKind, LookSlot, ModelStyle, OutfitItem, OutfitSuggestion, Pattern, SavedOutfit } from "./types";
+import type { Category, ClothingItem, GarmentKind, LookSlot, ModelStyle, OutfitItem, OutfitSuggestion, Pattern, Rise, SavedOutfit, Tuck } from "./types";
 import type { ColorName } from "./colors";
 
 export interface StoreState {
@@ -30,6 +31,8 @@ export interface StoreState {
   modelStyle: ModelStyle | null;
   skinTone: SkinTone;
   hairColor: HairColor;
+  /** One hairstyle per body, so switching body keeps each body's own choice. */
+  hairstyles: Hairstyles;
   /** Which demo-closet additions this state has seen (see SEED_ADDITIONS). */
   seed: number;
 }
@@ -42,14 +45,17 @@ const initialState: StoreState = {
   modelStyle: null,
   skinTone: SKIN_TONES[2],
   hairColor: DEFAULT_HAIR,
-  seed: 3,
+  hairstyles: DEFAULT_HAIRSTYLES,
+  seed: 5,
 };
 
 // Demo pieces added after people may already have a stored closet. Each is added once to a
 // stored closet that predates it, so a piece the user later removes stays removed.
 const SEED_ADDITIONS: { seed: number; ids: string[] }[] = [
-  { seed: 2, ids: ["i25", "i26", "i27"] }, // v6 grey suit and tortoiseshell glasses
+  { seed: 2, ids: ["i25", "i26", "i27"] }, // now the peacoat, drawstring trousers and tortoiseshell sunglasses
   { seed: 3, ids: ["i28", "i29", "i30", "i31", "i32", "i33", "i34", "i35", "i36", "i37", "i38", "i39"] }, // menswear
+  { seed: 4, ids: ["i40"] }, // navy plaid trousers, the blazer's matching suit trousers
+  { seed: 5, ids: ["i41", "i42", "i43"] }, // the v6 grey suit and tortoiseshell glasses, restored
 ];
 
 function withSeedAdditions(closet: ClothingItem[], seenSeed: number) {
@@ -63,6 +69,20 @@ function withSeedAdditions(closet: ClothingItem[], seenSeed: number) {
 const isModelStyle = (v: unknown): v is ModelStyle => v === "feminine" || v === "masculine";
 const isSkinTone = (v: unknown): v is SkinTone => SKIN_TONES.includes(v as SkinTone);
 const isHairColor = (v: unknown): v is HairColor => HAIR_COLORS.some((h) => h.id === v);
+/** Each body's stored hairstyle if valid for that body (a retired one, e.g. the Blowout, moves to
+ *  its replacement), else its default. */
+const parseHairstyles = (v: unknown): Hairstyles => {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const fem = currentHairstyleId(o.feminine);
+  const masc = currentHairstyleId(o.masculine);
+  return {
+    feminine: isHairstyleFor("feminine", fem) ? fem : DEFAULT_HAIRSTYLES.feminine,
+    masculine: isHairstyleFor("masculine", masc) ? masc : DEFAULT_HAIRSTYLES.masculine,
+  };
+};
+/** true when stored hairstyles still name a retired style, so the settings should be rewritten. */
+const hasRetiredHairstyle = (v: unknown) =>
+  !!v && typeof v === "object" && Object.values(v).some((id) => currentHairstyleId(id) !== id);
 
 // Blob URLs from an earlier visit point at nothing, so drop them (the drawing is used instead).
 // Demo pieces stored before they had catalog photos get theirs back here.
@@ -71,6 +91,20 @@ const withLivePhoto = (item: ClothingItem): ClothingItem => {
   return { ...item, photoUrl: photoUrl ?? DEMO_PHOTOS[item.id] };
 };
 
+// Demo pieces can't be edited in the app, so a stored copy takes the current name and drawing
+// (e.g. the yellow plaid blazer that's really the navy plaid one, the pleated "mini" skirt).
+const demoById = new Map(wardrobeItems.map((i) => [i.id, i]));
+const withCurrentDemo = (item: ClothingItem): ClothingItem => {
+  const demo = demoById.get(item.id);
+  return withLivePhoto(
+    demo ? { ...item, name: demo.name, kind: demo.kind, color: demo.color, pattern: demo.pattern, rise: demo.rise, tuck: demo.tuck, hem: demo.hem } : item,
+  );
+};
+// Seeded saved looks keep their current pieces and description (e.g. the Interview look became
+// the navy plaid suit). Saved looks can't be edited, only rated or deleted, so nothing is lost.
+const seedWhy = new Map(savedOutfits.map((l) => [l.id, l.why]));
+const seedItems = new Map(savedOutfits.map((l) => [l.id, l.items]));
+
 /** Use what's stored field by field; anything missing or malformed falls back to the mock data. */
 function parse(raw: string | null): StoreState {
   if (!raw) return initialState;
@@ -78,14 +112,19 @@ function parse(raw: string | null): StoreState {
   const seen = typeof data.seed === "number" ? data.seed : 1;
   return {
     closet: Array.isArray(data.closet)
-      ? withSeedAdditions(data.closet.map(withLivePhoto), seen)
+      ? withSeedAdditions(data.closet.map(withCurrentDemo), seen)
       : initialState.closet,
     saved: Array.isArray(data.saved)
-      ? data.saved.map((look) => ({ ...look, items: look.items.map((i) => ({ ...i, item: withLivePhoto(i.item) })) }))
+      ? data.saved.map((look) => ({
+          ...look,
+          why: seedWhy.get(look.id) ?? look.why,
+          items: (seedItems.get(look.id) ?? look.items).map((i) => ({ ...i, item: withCurrentDemo(i.item) })),
+        }))
       : initialState.saved,
     modelStyle: isModelStyle(data.modelStyle) ? data.modelStyle : null,
     skinTone: isSkinTone(data.skinTone) ? data.skinTone : initialState.skinTone,
     hairColor: isHairColor(data.hairColor) ? data.hairColor : initialState.hairColor,
+    hairstyles: parseHairstyles(data.hairstyles),
     seed: initialState.seed,
   };
 }
@@ -154,6 +193,8 @@ interface ItemRow {
   kind: GarmentKind;
   color: ColorName;
   pattern: Pattern;
+  rise?: Rise | null; // bottoms; missing on databases from before the column existed
+  tuck?: Tuck | null; // tops; likewise
   description: string | null;
   photo_path: string | null;
   added_at: string;
@@ -168,6 +209,8 @@ interface LookRow {
   saved_at: string;
   saved_outfit_items: { position: number; slot: LookSlot; item_id: string | null; item: ClothingItem }[];
 }
+
+let remoteHadRetiredHairstyle = false;
 
 async function fetchRemote(): Promise<StoreState> {
   const db = supabase!;
@@ -195,6 +238,8 @@ async function fetchRemote(): Promise<StoreState> {
     kind: row.kind,
     color: row.color,
     pattern: row.pattern,
+    rise: row.rise ?? undefined,
+    tuck: row.tuck ?? undefined,
     description: row.description ?? undefined,
     photoUrl: row.photo_path ? signedUrls.get(row.photo_path) : undefined,
     addedAt: row.added_at,
@@ -216,12 +261,14 @@ async function fetchRemote(): Promise<StoreState> {
   }));
 
   const s = settings.data;
+  remoteHadRetiredHairstyle = hasRetiredHairstyle(s?.hairstyles);
   return {
     closet,
     saved,
     modelStyle: isModelStyle(s?.model_style) ? s.model_style : null,
     skinTone: isSkinTone(s?.skin_tone) ? s.skin_tone : initialState.skinTone,
     hairColor: isHairColor(s?.hair_color) ? s.hair_color : initialState.hairColor,
+    hairstyles: parseHairstyles(s?.hairstyles),
     seed: initialState.seed,
   };
 }
@@ -267,6 +314,10 @@ function saveSettings() {
         updated_at: new Date().toISOString(),
       }),
     );
+    // Separate and forgiving: a database without the hairstyles column (api/supabase_schema.sql)
+    // keeps saving everything else, and the hairstyle just isn't remembered across devices.
+    const { error } = await db.from("user_settings").update({ hairstyles: s.hairstyles }).eq("user_id", userId);
+    if (error) console.warn("[store] Couldn't save the hairstyle; run the hairstyles migration", error.message);
   });
 }
 
@@ -282,6 +333,8 @@ async function loadRemote() {
     if (userId !== forUser) return; // signed out or switched users meanwhile
     state = remote;
     setAccount({ ...account, status: "signedIn" });
+    // A saved Blowout was read as Curtain bangs; write that back so the row says so too.
+    if (remoteHadRetiredHairstyle) saveSettings();
   } catch (err) {
     console.error("[store] Couldn't load from Supabase", err);
     if (userId === forUser) setAccount({ ...account, status: "signedIn" });
@@ -394,6 +447,16 @@ const actions = {
           added_at: added.addedAt,
         }),
       );
+      // Separately, so a database without the rise column (see api/supabase_schema.sql) still
+      // saves the piece; the drawing then falls back to the cut's usual rise.
+      if (added.rise) {
+        const { error } = await db.from("wardrobe_items").update({ rise: added.rise }).eq("id", added.id);
+        if (error) console.warn("[store] Couldn't save the rise (run the rise migration)", error.message);
+      }
+      if (added.tuck) {
+        const { error } = await db.from("wardrobe_items").update({ tuck: added.tuck }).eq("id", added.id);
+        if (error) console.warn("[store] Couldn't save the fit (run the tuck migration)", error.message);
+      }
     });
   },
   removeItem(id: string) {
@@ -473,6 +536,11 @@ const actions = {
     update((s) => ({ ...s, hairColor }));
     if (signedIn()) saveSettings();
   },
+  setHairstyle(body: ModelStyle, hairstyle: Hairstyle) {
+    if (!isHairstyleFor(body, hairstyle)) return;
+    update((s) => ({ ...s, hairstyles: { ...s.hairstyles, [body]: hairstyle } }));
+    if (signedIn()) saveSettings();
+  },
 
   /** Emails a sign-in link that comes back to `next` (a path). Resolves to an error message or null. */
   async sendSignInLink(email: string, next = "/wardrobe"): Promise<string | null> {
@@ -521,12 +589,16 @@ export function useStore(): Store {
  * A skin tone / hair colour handed over in the URL (Stylist ⇄ Fitting Room, Saved) becomes the
  * stored choice, so every page shows the same model. Runs once the stored data has loaded.
  */
-export function useAdoptAppearance({ skin, hair }: Appearance) {
+export function useAdoptAppearance({ skin, hair, hairstyles }: Appearance) {
   const { ready } = useStore();
+  const fem = hairstyles?.feminine;
+  const masc = hairstyles?.masculine;
   useEffect(() => {
     if (!ready) return;
     const current = getSnapshot();
     if (skin && skin !== current.skinTone) actions.setSkinTone(skin);
     if (hair && hair !== current.hairColor) actions.setHairColor(hair);
-  }, [ready, skin, hair]);
+    if (fem && fem !== current.hairstyles.feminine) actions.setHairstyle("feminine", fem);
+    if (masc && masc !== current.hairstyles.masculine) actions.setHairstyle("masculine", masc);
+  }, [ready, skin, hair, fem, masc]);
 }

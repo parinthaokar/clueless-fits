@@ -1,6 +1,7 @@
 // The AI stylist: the shapes sent to and returned by app/api/stylist/route.ts (which calls
 // Gemini), and the client call. The Gemini key stays on the server (GEMINI_API_KEY).
 import type { HairColor, SkinTone } from "@/components/Model";
+import type { Hairstyle } from "@/components/hairstyles";
 import type { ClothingItem, ModelStyle } from "./types";
 
 export interface StylistTurn {
@@ -12,7 +13,7 @@ export interface StylistRequest {
   messages: StylistTurn[]; // the conversation so far, ending with the user's new message
   closet: Pick<ClothingItem, "id" | "name" | "category" | "kind" | "color" | "pattern" | "description">[];
   currentLook: { occasion: string; itemIds: string[] };
-  appearance: { model: ModelStyle; skinTone: SkinTone; hairColor: HairColor };
+  appearance: { model: ModelStyle; skinTone: SkinTone; hairColor: HairColor; hairstyle: Hairstyle };
   weather: { tempF: number; summary: string; city: string };
 }
 
@@ -21,7 +22,7 @@ export interface StylistReply {
   /** A new or edited look, built only from closet item ids. */
   look?: { occasion: string; itemIds: string[]; why: string; closetGap?: string };
   /** Changes to the model's style; only the fields the user asked to change. */
-  appearance?: { model?: ModelStyle; skinTone?: SkinTone; hairColor?: HairColor };
+  appearance?: { model?: ModelStyle; skinTone?: SkinTone; hairColor?: HairColor; hairstyle?: Hairstyle };
 }
 
 export class StylistError extends Error {

@@ -1,16 +1,10 @@
 import { cx } from "./cx";
 
-// Info note: pink fill, dashed raspberry border.
+// Quiet aside: italic muted text, no box (e.g. "We tag from the item's name…").
 export default function Note({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
-    <div
-      role="note"
-      className={cx(
-        "rounded-[14px] border-2 border-dashed border-raspberry bg-note-pink px-3.5 py-2.5 text-sm",
-        className,
-      )}
-    >
+    <p role="note" className={cx("text-[13px] leading-relaxed text-muted italic", className)}>
       {children}
-    </div>
+    </p>
   );
 }

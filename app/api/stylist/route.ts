@@ -3,8 +3,11 @@
 // JSON (responseSchema below): a reply, and optionally a look built from the user's closet
 // and/or changes to the model's style. Item ids and style values are checked before returning.
 import { HAIR_COLORS, SKIN_TONES } from "@/components/Model";
+import { HAIRSTYLES } from "@/components/hairstyles";
 import { occasions } from "@/lib/mockData";
 import type { StylistReply, StylistRequest } from "@/lib/stylistAi";
+
+const ALL_HAIRSTYLES = [...HAIRSTYLES.feminine, ...HAIRSTYLES.masculine];
 
 // Tried in order: a busy (503), rate-limited (429) or missing (404) model falls through to the
 // next. The full flash models are often overloaded on the free tier; the lite one rarely is.
@@ -40,11 +43,16 @@ const responseSchema = {
     },
     appearance: {
       type: "OBJECT",
-      description: "Include only when the user asks to change the model's body, skin tone or hair colour.",
+      description: "Include only when the user asks to change the model's body, skin tone, hair colour or hairstyle.",
       properties: {
         model: { type: "STRING", enum: ["feminine", "masculine"] },
         skinTone: { type: "STRING", enum: [...SKIN_NAMES] },
         hairColor: { type: "STRING", enum: HAIR_COLORS.map((h) => h.id) },
+        hairstyle: {
+          type: "STRING",
+          enum: ALL_HAIRSTYLES.map((h) => h.id),
+          description: `Feminine: ${HAIRSTYLES.feminine.map((h) => `${h.id} (${h.name})`).join(", ")}. Masculine: ${HAIRSTYLES.masculine.map((h) => `${h.id} (${h.name})`).join(", ")}. Use one for the body the model will have.`,
+        },
       },
     },
   },
@@ -62,13 +70,14 @@ function systemPrompt(req: StylistRequest) {
   const current = req.currentLook.itemIds.length
     ? `${req.currentLook.occasion}: ${req.currentLook.itemIds.join(", ")}`
     : "none yet";
-  const { model, skinTone, hairColor } = req.appearance;
+  const { model, skinTone, hairColor, hairstyle } = req.appearance;
+  const styleName = ALL_HAIRSTYLES.find((h) => h.id === hairstyle)?.name.toLowerCase() ?? "default";
   return `You are the AI stylist in "Clueless Closet", a playful outfit app inspired by the movie Clueless (think Cher's computerized closet). Be upbeat and a little fun, but keep replies short.
 
 You can:
 1. Create outfits: put together a look using ONLY item ids from the closet below. Never invent items.
 2. Edit the current look: swap, add or remove pieces when asked; keep the pieces the user didn't ask to change.
-3. Edit the model's style: body (feminine/masculine), skin tone, hair colour, when the user asks.
+3. Edit the model's style: body (feminine/masculine), skin tone, hair colour, hairstyle, when the user asks.
 
 Outfit rules:
 - At most one item per slot: Top, Bottom, Outerwear, Shoes, Bag, Belt (an Accessories item that is a belt), Accessory.
@@ -80,7 +89,7 @@ Outfit rules:
 
 Today: ${req.weather.tempF}°F and ${req.weather.summary} in ${req.weather.city}.
 Current look: ${current}
-Current model: ${model} body, ${skinName(skinTone)} skin, ${hairColor} hair.
+Current model: ${model} body, ${skinName(skinTone)} skin, ${hairColor} hair, ${styleName} hairstyle.
 
 Closet (id: name (category, colour)):
 ${closet || "(empty — suggest they add pieces on the Wardrobe page)"}`;
@@ -183,7 +192,7 @@ function clean(raw: StylistReply, req: StylistRequest): StylistReply {
     }
   }
 
-  const a = raw.appearance as { model?: string; skinTone?: string; hairColor?: string } | undefined;
+  const a = raw.appearance as { model?: string; skinTone?: string; hairColor?: string; hairstyle?: string } | undefined;
   if (a) {
     const appearance: NonNullable<StylistReply["appearance"]> = {};
     if (a.model === "feminine" || a.model === "masculine") appearance.model = a.model;
@@ -191,6 +200,8 @@ function clean(raw: StylistReply, req: StylistRequest): StylistReply {
     if (skin >= 0) appearance.skinTone = SKIN_TONES[skin];
     const hair = HAIR_COLORS.find((h) => h.id === a.hairColor);
     if (hair) appearance.hairColor = hair.id;
+    const style = ALL_HAIRSTYLES.find((h) => h.id === a.hairstyle);
+    if (style) appearance.hairstyle = style.id;
     if (Object.keys(appearance).length > 0) out.appearance = appearance;
   }
   return out;

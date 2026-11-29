@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { cx } from "./cx";
 
-// Fully rounded, 2px ink border, bold. Used for nav, filters, occasions and small actions.
-// selected → ink fill + mustard text (fill AND text change, so it's not color-only).
-// size="sm" is the "soft" pill: filters, occasions, Shuffle / Hide outerwear / Retake photo, weather chip.
+// Outline pill, 1.5px ink. Used for occasions, the model body toggle, "Hide outerwear"
+// and category picks. selected → ink fill with paper text (fill AND text change, so it's
+// not color-only), plus aria-pressed / aria-current.
 //
 // Renders a <Link> with href, a <button> with onClick, otherwise a static <span>.
 interface Props {
@@ -19,8 +19,8 @@ interface Props {
 }
 
 const sizes = {
-  md: "px-4 py-[7px] text-sm font-bold",
-  sm: "px-3 py-[5px] text-[13px] font-semibold",
+  md: "min-h-10 px-4 text-sm",
+  sm: "min-h-9 px-3.5 text-[13px]",
 };
 
 export default function Pill({
@@ -35,17 +35,16 @@ export default function Pill({
   "aria-label": ariaLabel,
 }: Props) {
   const classes = cx(
-    "inline-flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-ink transition-colors",
-    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-raspberry",
+    "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-[1.5px] border-ink font-bold transition-colors",
     sizes[size],
-    selected ? "bg-ink text-mustard" : "bg-white text-ink",
-    (href || onClick) && !selected && "hover:bg-track",
+    selected ? "bg-ink text-paper" : "bg-transparent text-ink",
+    (href || onClick) && !selected && "hover:bg-ink/5",
     className,
   );
   const content = (
     <>
       {children}
-      {count !== undefined && <span className="opacity-60">{count}</span>}
+      {count !== undefined && <span className="font-medium opacity-70">{count}</span>}
     </>
   );
 

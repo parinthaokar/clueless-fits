@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Note } from "@/components/ui";
+import { Button, Card, Kicker, PageTitle, Warn } from "@/components/ui";
 import { useStore } from "@/lib/store";
 
 // /sign-in: email a magic link (Supabase Auth). The link comes back to /wardrobe, where the
@@ -27,10 +27,13 @@ export default function SignInPage() {
 
   return (
     <div className="mx-auto max-w-[480px]">
-      <h1 className="mb-1 text-[28px] font-black tracking-[-0.01em]">Sign in</h1>
-      <p className="mb-5 text-muted">Keep your closet and saved looks on every device.</p>
+      <Kicker>Your account</Kicker>
+      <PageTitle className="mt-1.5">
+        Sign <em>in</em>
+      </PageTitle>
+      <p className="mt-3 mb-6 text-muted">Keep your closet and saved looks on every device.</p>
 
-      <Card className="p-6">
+      <Card accent className="p-6">
         {account.status === "off" ? (
           <p>Sign-in isn&apos;t set up for this site yet. Your closet is saved in this browser.</p>
         ) : account.status === "signedIn" || account.status === "loading" ? (
@@ -57,7 +60,7 @@ export default function SignInPage() {
         ) : (
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <label className="block">
-              <span className="mb-[5px] block text-xs font-bold tracking-[0.06em] uppercase">Email</span>
+              <span className="mb-1.5 block text-[11px] font-bold tracking-[0.14em] text-muted uppercase">Email</span>
               <input
                 type="email"
                 required
@@ -65,10 +68,10 @@ export default function SignInPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-xl border-2 border-ink bg-white px-3 py-2.5 text-[15px] text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-raspberry"
+                className="w-full border-0 border-b-[1.5px] border-ink bg-transparent py-2.5 text-base text-ink placeholder:text-muted/70"
               />
             </label>
-            {(error ?? account.linkError) && <Note>{error ?? account.linkError}</Note>}
+            {(error ?? account.linkError) && <Warn>{error ?? account.linkError}</Warn>}
             <Button type="submit" loading={sending} className="self-start">
               Email me a sign-in link
             </Button>
