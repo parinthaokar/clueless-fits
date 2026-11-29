@@ -1,5 +1,6 @@
 // Types shaped like what a real API would return.
 import type { ColorName } from "./colors";
+import type { Landmark } from "@/components/landmarks";
 
 export type Category =
   | "Tops"
@@ -32,7 +33,8 @@ export type GarmentKind =
   | "shirt" // button-up, long sleeves
   | "shortshirt" // button-up, short sleeves
   | "skirt"
-  | "dress"
+  | "dress" // slip dress: spaghetti straps, bias cut
+  | "shiftdress" // sleeveless shift dress with a waist seam
   | "trousers"
   | "wideleg" // wide-leg trousers
   | "jeans"
@@ -65,6 +67,13 @@ const HIGH_BY_DEFAULT: GarmentKind[] = ["wideleg", "suitpants", "drawstring"];
 export const riseOf = (item: Pick<ClothingItem, "kind" | "rise">): Rise =>
   item.rise ?? (HIGH_BY_DEFAULT.includes(item.kind) ? "high" : "mid");
 
+/** How a top meets the bottom: tucked into the waistband, hanging a little past it, or ending
+ *  above it (a strip of skin shows). */
+export type Tuck = "tucked" | "untucked" | "cropped";
+export const tuckOf = (item: Pick<ClothingItem, "tuck">): Tuck => item.tuck ?? "tucked";
+/** An untucked top's hem: straight, or a curved shirt tail. */
+export type Hem = "straight" | "curved";
+
 export type Pattern = "solid" | "plaid" | "stripe";
 
 export interface ClothingItem {
@@ -76,6 +85,9 @@ export interface ClothingItem {
   pattern: Pattern;
   description?: string;
   rise?: Rise; // bottoms only (see riseOf)
+  tuck?: Tuck; // tops only (see tuckOf)
+  hem?: Hem; // drawing detail: an untucked top's hem (default: its template's)
+  length?: Landmark; // drawing detail: where the hem ends (default: its template's)
   photoUrl?: string; // the picture: the user's own photo, or a catalog photo for model picks (Supabase item-images)
   addedAt: string; // ISO date
 }

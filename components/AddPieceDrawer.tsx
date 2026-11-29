@@ -9,7 +9,7 @@ import { API_ERRORS, ApiError, LOW_CONFIDENCE, predictCategory, topCategories } 
 import { colorNames, defaultKind, type ColorName } from "@/lib/colors";
 import { categories, MOCK_TODAY } from "@/lib/mockData";
 import { colorIn, patternFor } from "@/lib/recommend";
-import type { Category, ClothingItem, Pattern, PredictResponse, Rise } from "@/lib/types";
+import type { Category, ClothingItem, Pattern, PredictResponse, Rise, Tuck } from "@/lib/types";
 
 interface Props {
   onClose: () => void;
@@ -20,6 +20,11 @@ const patterns: Pattern[] = ["solid", "plaid", "stripe"];
 const rises: { value: Rise; label: string }[] = [
   { value: "high", label: "High" },
   { value: "mid", label: "Mid" },
+];
+const tucks: { value: Tuck; label: string }[] = [
+  { value: "tucked", label: "Tucked" },
+  { value: "untucked", label: "Untucked" },
+  { value: "cropped", label: "Cropped" },
 ];
 const NAME_MAX = 200; // contract: 1–200 characters, not blank
 const DESCRIPTION_MAX = 2000;
@@ -36,6 +41,8 @@ export default function AddPieceDrawer({ onClose, onAdd }: Props) {
   const [pattern, setPattern] = useState<Pattern>("solid");
   // Bottoms only: where the waistband sits on the model (most jeans, chinos and skirts are mid).
   const [rise, setRise] = useState<Rise>("mid");
+  // Tops only: how the top meets the waistband on the model.
+  const [tuck, setTuck] = useState<Tuck>("tucked");
   // Once the user picks a colour or pattern, tagging stops filling it from the name.
   const [colorPicked, setColorPicked] = useState(false);
   const [patternPicked, setPatternPicked] = useState(false);
@@ -129,6 +136,7 @@ export default function AddPieceDrawer({ onClose, onAdd }: Props) {
       color,
       pattern,
       ...(category === "Bottoms" && { rise }),
+      ...(category === "Tops" && { tuck }),
       description: description.trim() || undefined,
       photoUrl: storedPhoto,
       addedAt: MOCK_TODAY,
@@ -342,6 +350,19 @@ export default function AddPieceDrawer({ onClose, onAdd }: Props) {
                   </select>
                 </Select>
               </Field>
+              {category === "Tops" && (
+                <Field label="Fit">
+                  <Select>
+                    <select value={tuck} onChange={(e) => setTuck(e.target.value as Tuck)} className={control}>
+                      {tucks.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Select>
+                </Field>
+              )}
               {category === "Bottoms" && (
                 <Field label="Rise">
                   <Select>

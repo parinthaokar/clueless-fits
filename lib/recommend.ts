@@ -22,7 +22,7 @@ function kindFor(category: Category, n: string): GarmentKind {
     case "Bags":
       return has(n, ["tote", "top handle", "satchel", "handle"]) ? "tophandle" : has(n, ["crossbody", "cross-body", "bucket", "messenger"]) ? "crossbody" : "bag";
     case "Dresses":
-      return "dress";
+      return has(n, ["slip", "cami", "satin", "spaghetti"]) ? "dress" : "shiftdress";
     case "Accessories":
       if (has(n, ["sash", "tie belt", "obi"])) return "sash";
       if (has(n, ["belt"])) return "belt";

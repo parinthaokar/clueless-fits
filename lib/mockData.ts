@@ -50,11 +50,18 @@ const piece = (
   addedAt,
   photoUrl: DEMO_PHOTOS[id],
   ...(category === "Bottoms" && { rise: HIGH_RISE.has(id) ? "high" : "mid" }),
+  ...(category === "Tops" && { tuck: TUCK[id] ?? "tucked" }),
+  ...(HEM[id] && { hem: HEM[id] }),
 });
 
 // Each bottom's rise, from its photo and name: the wide-leg trousers sit at the natural waist;
 // the jeans, chinos, slim trousers and the pleated skirt sit lower, at the top of the hips.
-const HIGH_RISE = new Set(["i16", "i22", "i26"]);
+const HIGH_RISE = new Set(["i16", "i22", "i26", "i42"]);
+// How each top is worn, from its photo: the cropped baby tee ends above the waistband; the silk
+// shell, the oxford and the short-sleeve shirts hang loose; the crew tee and the dress shirts are
+// tucked in. Untucked shirts have a curved shirt tail unless the photo shows a straight hem.
+const TUCK: Record<string, ClothingItem["tuck"]> = { i3: "cropped", i9: "untucked", i14: "untucked", i29: "untucked", i30: "untucked" };
+const HEM: Record<string, ClothingItem["hem"]> = { i30: "straight" };
 
 export const wardrobeItems: ClothingItem[] = [
   piece("i1", "Navy Plaid Blazer", "Outerwear", "dbblazer", "navy", "2026-11-08", "plaid"),
@@ -101,6 +108,10 @@ export const wardrobeItems: ClothingItem[] = [
   piece("i38", "Black Oxford Shoes", "Shoes", "oxfords", "black", "2026-11-10"),
   // The navy plaid blazer's matching trousers (no photo: the navy tartan drawing is its picture).
   piece("i40", "Navy Plaid Trousers", "Bottoms", "trousers", "navy", "2026-11-14", "plaid"),
+  // The v6 grey suit (design/model_v6) and its tortoiseshell glasses: drawings, no photos.
+  piece("i41", "Grey Double-Breasted Blazer", "Outerwear", "dbblazer", "slate", "2026-08-02"),
+  piece("i42", "Grey Wide-Leg Suit Trousers", "Bottoms", "suitpants", "slate", "2026-08-02"),
+  piece("i43", "Tortoiseshell Glasses", "Accessories", "glasses", "tortoise", "2026-07-29"),
   piece("i39", "Black Leather Sneakers", "Shoes", "sneakers", "black", "2026-11-09"),
 ];
 
@@ -155,12 +166,12 @@ const tailoredLook: OutfitSuggestion = {
   id: "o7",
   occasion: "Work",
   items: [
-    { slot: "Bottom", item: get("i26") },
-    { slot: "Outerwear", item: get("i25") },
+    { slot: "Bottom", item: get("i42") },
+    { slot: "Outerwear", item: get("i41") },
     { slot: "Shoes", item: get("i17") },
-    { slot: "Accessory", item: get("i27") },
+    { slot: "Accessory", item: get("i43") },
   ],
-  why: "a charcoal double-breasted peacoat over grey drawstring wide-leg trousers is sharp but easy: pointed black pumps lengthen the wide legs, and tortoiseshell sunglasses add warmth.",
+  why: "a grey double-breasted suit is sharp on its own: a deep V under the blazer keeps it modern, pointed black pumps lengthen the wide legs, and tortoiseshell glasses add warmth.",
   closetGap: "you have no rain jacket. If it rains this week, consider adding one.",
 };
 
@@ -297,7 +308,7 @@ const mascLooks = {
   interview: masc(
     "m5",
     "Interview",
-    [["Top", "i31"], ["Bottom", "i26"], ["Outerwear", "i25"], ["Shoes", "i38"]],
+    [["Top", "i31"], ["Bottom", "i42"], ["Outerwear", "i41"], ["Shoes", "i38"]],
     "a white oxford shirt under the grey double-breasted suit, with black oxfords: the safest strong first impression.",
   ),
   interview2: masc(

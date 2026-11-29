@@ -97,7 +97,7 @@ in the Supabase SQL Editor).
 
 | Table | Frontend type | Notes |
 |---|---|---|
-| `wardrobe_items` | `ClothingItem` | `category` uses the 7 app categories; `predicted_category` / `confidence` keep what `/predict` said; `rise` (`high` / `mid`, bottoms only) is where the waistband sits on the model |
+| `wardrobe_items` | `ClothingItem` | `category` uses the 7 app categories; `predicted_category` / `confidence` keep what `/predict` said; `rise` (`high` / `mid`, bottoms only) is where the waistband sits on the model; `tuck` (`tucked` / `untucked` / `cropped`, tops only) is how the top meets it |
 | `saved_outfits` | `SavedOutfit` | `rating` is 0–5, 0 = not rated yet |
 | `saved_outfit_items` | `OutfitItem` | one row per piece in a look, with a copy of the piece in `item`; `item_id` links to the closet when it's the user's piece |
 | `user_settings` | `modelStyle`, `skinTone`, `hairColor`, `hairstyles` | one row per user; `hairstyles` is a jsonb `{feminine, masculine}` |

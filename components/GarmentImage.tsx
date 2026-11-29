@@ -5,7 +5,7 @@ import type { ClothingItem } from "@/lib/types";
 // Transparent, so it sits on whatever tile it's in (white arch tiles, round thumbnails).
 // The parent controls the size. Plain <img> so uploaded blob previews work too.
 type Props = {
-  item: Pick<ClothingItem, "name" | "kind" | "color" | "pattern" | "photoUrl">;
+  item: Pick<ClothingItem, "name" | "kind" | "color" | "pattern" | "rise" | "tuck" | "hem" | "length" | "photoUrl">;
 };
 
 export default function GarmentImage({ item }: Props) {
@@ -19,7 +19,7 @@ export default function GarmentImage({ item }: Props) {
           className="h-full w-full object-contain transition-transform duration-700 group-hover:scale-105"
         />
       ) : (
-        <GarmentArt kind={item.kind} color={item.color} pattern={item.pattern} label={item.name} background={null} />
+        <GarmentArt kind={item.kind} color={item.color} pattern={item.pattern} rise={item.rise} tuck={item.tuck} hem={item.hem} length={item.length} label={item.name} background={null} />
       )}
     </div>
   );

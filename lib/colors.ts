@@ -41,7 +41,7 @@ export const colorNames = Object.keys(garmentColors) as ColorName[];
 export const defaultKind: Record<Category, GarmentKind> = {
   Tops: "tee",
   Bottoms: "trousers",
-  Dresses: "dress",
+  Dresses: "shiftdress", // a plain sleeveless dress until the name says otherwise
   Outerwear: "blazer",
   Shoes: "sneakers",
   Bags: "bag",

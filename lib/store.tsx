@@ -21,7 +21,7 @@ import { savedOutfits, wardrobeItems } from "./mockData";
 import { DEFAULT_HAIRSTYLES, currentHairstyleId, isHairstyleFor, type Hairstyle, type Hairstyles } from "@/components/hairstyles";
 import type { Appearance } from "./outfit";
 import { fromSignInLink, PHOTO_BUCKET, supabase } from "./supabase";
-import type { Category, ClothingItem, GarmentKind, LookSlot, ModelStyle, OutfitItem, OutfitSuggestion, Pattern, Rise, SavedOutfit } from "./types";
+import type { Category, ClothingItem, GarmentKind, LookSlot, ModelStyle, OutfitItem, OutfitSuggestion, Pattern, Rise, SavedOutfit, Tuck } from "./types";
 import type { ColorName } from "./colors";
 
 export interface StoreState {
@@ -46,15 +46,16 @@ const initialState: StoreState = {
   skinTone: SKIN_TONES[2],
   hairColor: DEFAULT_HAIR,
   hairstyles: DEFAULT_HAIRSTYLES,
-  seed: 4,
+  seed: 5,
 };
 
 // Demo pieces added after people may already have a stored closet. Each is added once to a
 // stored closet that predates it, so a piece the user later removes stays removed.
 const SEED_ADDITIONS: { seed: number; ids: string[] }[] = [
-  { seed: 2, ids: ["i25", "i26", "i27"] }, // v6 grey suit and tortoiseshell glasses
+  { seed: 2, ids: ["i25", "i26", "i27"] }, // now the peacoat, drawstring trousers and tortoiseshell sunglasses
   { seed: 3, ids: ["i28", "i29", "i30", "i31", "i32", "i33", "i34", "i35", "i36", "i37", "i38", "i39"] }, // menswear
   { seed: 4, ids: ["i40"] }, // navy plaid trousers, the blazer's matching suit trousers
+  { seed: 5, ids: ["i41", "i42", "i43"] }, // the v6 grey suit and tortoiseshell glasses, restored
 ];
 
 function withSeedAdditions(closet: ClothingItem[], seenSeed: number) {
@@ -96,7 +97,7 @@ const demoById = new Map(wardrobeItems.map((i) => [i.id, i]));
 const withCurrentDemo = (item: ClothingItem): ClothingItem => {
   const demo = demoById.get(item.id);
   return withLivePhoto(
-    demo ? { ...item, name: demo.name, kind: demo.kind, color: demo.color, pattern: demo.pattern, rise: demo.rise } : item,
+    demo ? { ...item, name: demo.name, kind: demo.kind, color: demo.color, pattern: demo.pattern, rise: demo.rise, tuck: demo.tuck, hem: demo.hem } : item,
   );
 };
 // Seeded saved looks keep their current pieces and description (e.g. the Interview look became
@@ -193,6 +194,7 @@ interface ItemRow {
   color: ColorName;
   pattern: Pattern;
   rise?: Rise | null; // bottoms; missing on databases from before the column existed
+  tuck?: Tuck | null; // tops; likewise
   description: string | null;
   photo_path: string | null;
   added_at: string;
@@ -237,6 +239,7 @@ async function fetchRemote(): Promise<StoreState> {
     color: row.color,
     pattern: row.pattern,
     rise: row.rise ?? undefined,
+    tuck: row.tuck ?? undefined,
     description: row.description ?? undefined,
     photoUrl: row.photo_path ? signedUrls.get(row.photo_path) : undefined,
     addedAt: row.added_at,
@@ -449,6 +452,10 @@ const actions = {
       if (added.rise) {
         const { error } = await db.from("wardrobe_items").update({ rise: added.rise }).eq("id", added.id);
         if (error) console.warn("[store] Couldn't save the rise (run the rise migration)", error.message);
+      }
+      if (added.tuck) {
+        const { error } = await db.from("wardrobe_items").update({ tuck: added.tuck }).eq("id", added.id);
+        if (error) console.warn("[store] Couldn't save the fit (run the tuck migration)", error.message);
       }
     });
   },

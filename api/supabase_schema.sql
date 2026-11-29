@@ -23,6 +23,7 @@ create table if not exists wardrobe_items (
     color               text not null,          -- ColorName (lib/colors.ts)
     pattern             text not null default 'solid' check (pattern in ('solid', 'plaid', 'stripe')),
     rise                text check (rise in ('high', 'mid')),  -- bottoms: where the waistband sits
+    tuck                text check (tuck in ('tucked', 'untucked', 'cropped')),  -- tops: how it meets the bottom
     description         text check (length(description) <= 2000),
     photo_path          text,                   -- path in the wardrobe-photos bucket: <user_id>/<file>
     -- What POST /predict said when the piece was added (null if the user picked the category).
@@ -79,6 +80,7 @@ create table if not exists user_settings (
 -- Added after the table first shipped: safe to re-run on an existing database.
 alter table user_settings add column if not exists hairstyles jsonb;
 alter table wardrobe_items add column if not exists rise text check (rise in ('high', 'mid'));
+alter table wardrobe_items add column if not exists tuck text check (tuck in ('tucked', 'untucked', 'cropped'));
 -- The Blowout was retired; Curtain bangs replaces it (the app also rewrites this on sign-in).
 update user_settings set hairstyles = jsonb_set(hairstyles, '{feminine}', '"curtain"')
   where hairstyles->>'feminine' = 'blowout';
