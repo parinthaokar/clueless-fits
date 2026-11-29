@@ -10,19 +10,24 @@ const has = (s: string, words: string[]) => words.some((w) => s.includes(w));
 function kindFor(category: Category, n: string): GarmentKind {
   switch (category) {
     case "Tops":
-      return has(n, ["tank", "cami", "shell", "sleeveless", "camisole"]) ? "shell" : has(n, ["shirt", "blouse", "button", "oxford"]) && !has(n, ["t-shirt", "tee"]) ? "shirt" : "tee";
+      if (has(n, ["tank", "cami", "shell", "sleeveless", "camisole"])) return "shell";
+      if (has(n, ["shirt", "blouse", "button", "oxford"]) && !has(n, ["t-shirt", "tee"])) return has(n, ["short-sleeve", "short sleeve", "short-sleeved"]) ? "shortshirt" : "shirt";
+      return "tee";
     case "Bottoms":
-      return has(n, ["skirt"]) ? "skirt" : has(n, ["jean", "denim"]) ? "jeans" : has(n, ["wide"]) ? "wideleg" : "trousers";
+      return has(n, ["skirt"]) ? "skirt" : has(n, ["jean", "denim"]) ? "jeans" : has(n, ["drawstring", "jogger"]) ? "drawstring" : has(n, ["wide"]) ? "wideleg" : "trousers";
     case "Outerwear":
-      return has(n, ["leather", "biker", "moto"]) ? "leather" : has(n, ["blazer", "suit"]) ? "blazer" : "jacket";
+      return has(n, ["bomber", "flight jacket"]) ? "bomber" : has(n, ["leather", "biker", "moto"]) ? "leather" : has(n, ["denim", "jean jacket"]) ? "denim" : has(n, ["peacoat", "pea coat"]) ? "peacoat" : has(n, ["overcoat", "coat", "trench"]) ? "overcoat" : has(n, ["double-breasted", "double breasted"]) ? "dbblazer" : has(n, ["blazer", "suit"]) ? "blazer" : "jacket";
     case "Shoes":
-      return has(n, ["boot"]) ? "boots" : has(n, ["loafer", "oxford", "brogue", "derby"]) ? "loafers" : has(n, ["pump", "heel", "stiletto", "sandal", "wedge", "slingback"]) ? "pumps" : "sneakers";
+      return has(n, ["over-the-knee", "thigh-high", "thigh high"]) ? "tallboots" : has(n, ["boot"]) ? "boots" : has(n, ["loafer", "moccasin"]) ? "loafers" : has(n, ["oxford", "brogue", "derby", "lace-up"]) ? "oxfords" : has(n, ["pump", "heel", "stiletto", "sandal", "wedge", "slingback"]) ? "pumps" : has(n, ["platform"]) ? "platforms" : "sneakers";
     case "Bags":
-      return has(n, ["tote", "top handle", "satchel", "handle"]) ? "tophandle" : "bag";
+      return has(n, ["tote", "top handle", "satchel", "handle"]) ? "tophandle" : has(n, ["crossbody", "cross-body", "bucket", "messenger"]) ? "crossbody" : "bag";
     case "Dresses":
       return "dress";
     case "Accessories":
-      return has(n, ["belt"]) ? "belt" : has(n, ["sunglass"]) ? "sunglasses" : "glasses";
+      if (has(n, ["sash", "tie belt", "obi"])) return "sash";
+      if (has(n, ["belt"])) return "belt";
+      if (has(n, ["sunglass", "shades"])) return has(n, ["heart"]) ? "heartsunglasses" : has(n, ["tortoise"]) ? "tortoiseshades" : "sunglasses";
+      return "glasses";
   }
 }
 
@@ -30,11 +35,11 @@ function kindFor(category: Category, n: string): GarmentKind {
 const COLOR_WORDS: [string[], ColorName][] = [
   [["navy"], "navy"], [["black"], "black"], [["white", "ivory"], "white"], [["cream", "beige", "off-white"], "cream"],
   [["raspberry", "fuchsia", "magenta", "burgundy", "wine"], "raspberry"], [["red", "scarlet"], "red"],
-  [["pink", "blush", "rose"], "pink"], [["lavender", "lilac", "purple", "violet"], "lavender"],
-  [["denim", "light wash", "indigo"], "denim"], [["blue", "cobalt", "teal", "turquoise"], "blue"],
+  [["dusty pink", "dusty rose"], "rose"], [["pink", "blush", "rose"], "pink"], [["lavender", "lilac", "purple", "violet"], "lavender"],
+  [["denim", "light wash", "indigo"], "denim"], [["light blue", "sky blue", "powder blue"], "lightblue"], [["blue", "cobalt", "teal", "turquoise"], "blue"],
   [["green", "olive", "khaki", "sage", "mint"], "green"], [["brown", "chocolate", "espresso", "cognac"], "brown"],
-  [["camel"], "camel"], [["tan", "nude", "sand"], "tan"], [["yellow", "mustard", "gold", "orange"], "mustard"],
-  [["grey", "gray", "silver", "charcoal"], "grey"], [["stone", "taupe", "oatmeal"], "stone"],
+  [["camel"], "camel"], [["burgundy", "maroon", "wine", "oxblood"], "burgundy"], [["tan", "nude", "sand"], "tan"], [["yellow", "mustard", "gold", "orange"], "mustard"],
+  [["charcoal"], "charcoal"], [["grey", "gray", "silver"], "grey"], [["stone", "taupe", "oatmeal"], "stone"],
 ];
 
 // The colour named in a lowercase item name, or null if it names none.
@@ -63,6 +68,8 @@ export function toClothingItem(hit: { item_id: string; name: string; image_url?:
     kind: kindFor(category, n),
     color: colorFor(n),
     pattern: patternFor(n),
+    // Only a name that says so is high-waisted; otherwise riseOf decides from the cut.
+    ...(category === "Bottoms" && has(n, ["high-waisted", "high waisted", "high-rise", "high rise", "high waist"]) && { rise: "high" as const }),
     addedAt: new Date().toISOString().slice(0, 10),
   };
 }

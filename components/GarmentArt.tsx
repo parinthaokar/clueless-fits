@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { DB_BUTTONS, TortoiseFrames } from "./Model";
+import { DB_BUTTONS, DressShoes, GarmentPiece, HeartShades, SquareShades, TortoiseFrames, tartanOf } from "./Model";
 import { buckleColor, garmentColors, type ColorName } from "@/lib/colors";
 import type { GarmentKind, Pattern } from "@/lib/types";
 
@@ -9,7 +9,8 @@ const INK = "#1d1a16";
 const CANVAS = "#fbf7ee";
 
 type Shape = {
-  custom?: (fill: string, id: string) => React.ReactNode; // complete drawing; replaces body (no pattern). id: unique per instance
+  // complete drawing; replaces body. id: unique per instance; art: the item's tag and the tile colour
+  custom?: (fill: string, id: string, art: { color: ColorName; pattern: Pattern; canvas: string }) => React.ReactNode;
   body: string; // filled, clipped for patterns, outlined
   before?: React.ReactNode; // drawn behind the body (bag handle, glasses bar)
   details?: React.ReactNode; // ink details drawn on top
@@ -49,13 +50,14 @@ const shapes: Record<GarmentKind, Shape> = {
   },
   tee: { body: "M30 22 L48 14 Q60 22 72 14 L90 22 L102 42 L86 50 L84 98 L36 98 L34 50 L18 42 Z" },
   shell: { body: "M40 18 L46 18 Q60 30 74 18 L80 18 L84 100 H36 Z" },
+  // Knee-length pleated skirt with a slight A-line
   skirt: {
-    body: "M40 22 H80 L98 92 H22 Z",
+    body: "M43 10 H77 L94 110 H26 Z",
     details: (
       <>
-        {line("M40 30 H80")}
-        {[34, 47, 60, 73, 86].map((x) => (
-          <path key={x} d={`M${x} 40 V90`} stroke={INK} strokeOpacity={0.35} strokeWidth={2} />
+        {line("M43.8 16 H76.2")}
+        {[47, 51.5, 56, 60.5, 65, 69.5, 74].map((x, i) => (
+          <path key={x} d={`M${x} 20 L${31 + i * 9.7} 108`} stroke={INK} strokeOpacity={0.32} strokeWidth={1.6} />
         ))}
       </>
     ),
@@ -75,20 +77,12 @@ const shapes: Record<GarmentKind, Shape> = {
   sneakers: { body: "", custom: (fill) => <SneakersArt color={fill} /> },
   boots: { body: "M36 16 H64 V64 Q86 64 98 76 V88 H30 V16 Z", details: line("M30 88 H98", 5) },
   pumps: { body: "", custom: (fill) => <PumpsArt color={fill} /> },
-  // Penny loafer, side view, toe right: low heel, opening at the back, saddle strap over the vamp.
-  loafers: {
-    before: <path d="M12 90 H36 V99 Q36 101 34 101 H14 Q12 101 12 99 Z" fill={INK} />,
-    body: "M10 88 Q8 70 16 64 Q22 60 30 64 Q42 70 58 64 Q74 56 92 64 Q108 71 111 84 Q112 92 104 92 H14 Q10 92 10 88 Z",
-    details: (
-      <>
-        <path d="M16 64 Q22 60 30 64 Q42 70 58 64" fill="none" stroke={INK} strokeWidth={3.4} strokeLinecap="round" />
-        <path d="M54 66 Q60 80 78 76 Q90 73 92 64" fill="none" stroke={INK} strokeWidth={2.2} strokeLinejoin="round" />
-        <path d="M62 72 Q72 74 82 70" fill="none" stroke={INK} strokeWidth={2.4} strokeLinecap="round" />
-        <path d="M10 88 H111" stroke={INK} strokeWidth={2.2} />
-        <path d="M70 60 Q88 60 100 68" fill="none" stroke="#ffffff" strokeOpacity={0.4} strokeWidth={2.4} strokeLinecap="round" />
-      </>
-    ),
-  },
+  // Loafers and oxfords: the same pair the model wears (design/shoes_snippet.txt), fitted into the tile.
+  loafers: { body: "", custom: (fill) => <ShoesArt kind="loafers" fill={fill} /> },
+  oxfords: { body: "", custom: (fill) => <ShoesArt kind="oxfords" fill={fill} /> },
+  // The denim jacket and overcoat: their model drawings, fitted into the tile.
+  denim: { body: "", custom: (_fill, id, art) => <PieceArt kind="denim" id={id} {...art} transform="translate(60 61) scale(0.98) translate(-100 -131)" /> },
+  overcoat: { body: "", custom: (_fill, id, art) => <PieceArt kind="overcoat" id={id} {...art} transform="translate(60 60) scale(0.69) translate(-100 -160)" /> },
   tophandle: {
     before: line("M44 46 Q44 24 60 24 Q76 24 76 46", 4),
     body: "M28 46 H92 L98 100 Q98 104 94 104 H26 Q22 104 22 100 Z",
@@ -112,7 +106,16 @@ const shapes: Record<GarmentKind, Shape> = {
     details: line("M24 58 H96"),
   },
   // v6 thumbnails, copied from design/model_v6/model_reference.html (drawn in model space, then fitted)
-  dbblazer: { body: "", custom: (fill) => <DbBlazerArt fill={fill} /> },
+  // The navy plaid blazer uses its tartan; other colours keep the reference drawing.
+  dbblazer: {
+    body: "",
+    custom: (fill, id, art) =>
+      art.pattern === "plaid" && art.color === "navy" ? (
+        <PieceArt kind="dbblazer" id={id} {...art} transform="translate(-45 -77) scale(1.05)" />
+      ) : (
+        <DbBlazerArt fill={fill} canvas={art.canvas} />
+      ),
+  },
   suitpants: { body: "", custom: (fill) => <SuitPantsArt fill={fill} /> },
   glasses: {
     body: "",
@@ -124,25 +127,78 @@ const shapes: Record<GarmentKind, Shape> = {
       </g>
     ),
   },
+  // The model's own drawings, enlarged (the same paths, so thumbnail and model match).
   sunglasses: {
-    before: line("M14 50 H106", 3),
-    body:
-      "M30 46 H42 A12 12 0 0 1 54 58 V60 A12 12 0 0 1 42 72 H30 A12 12 0 0 1 18 60 V58 A12 12 0 0 1 30 46 Z " +
-      "M78 46 H90 A12 12 0 0 1 102 58 V60 A12 12 0 0 1 90 72 H78 A12 12 0 0 1 66 60 V58 A12 12 0 0 1 78 46 Z",
+    body: "",
+    custom: (fill, id) => (
+      <g transform="translate(60 60) scale(2.8) translate(-100 -49.6)">
+        <SquareShades id={`${id}-lens`} frame={fill} />
+      </g>
+    ),
+  },
+  heartsunglasses: {
+    body: "",
+    custom: (fill, id) => (
+      <g transform="translate(60 60) scale(2.8) translate(-100 -50)">
+        <HeartShades id={`${id}-lens`} frame={fill} />
+      </g>
+    ),
   },
 };
 
 const ST = { stroke: INK, strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const SHADE: Record<string, string> = { "#9a9da2": "#7a7d82" }; // exact crease colour for the v6 grey
 
-function DbBlazerArt({ fill }: { fill: string }) {
+function ShoesArt({ kind, fill }: { kind: "loafers" | "oxfords"; fill: string }) {
+  return (
+    <g transform="translate(60 61) scale(1.8) translate(-100 -307.5)">
+      <DressShoes kind={kind} upper={fill} />
+    </g>
+  );
+}
+
+const TARTAN_TROUSERS: Shape = {
+  body: "",
+  custom: (_fill, id, art) => <PieceArt kind="trousers" id={id} {...art} transform="translate(60 60) scale(0.66) translate(-100 -219)" />,
+};
+
+function PieceArt({
+  kind,
+  id,
+  color,
+  pattern,
+  canvas,
+  transform,
+}: {
+  kind: GarmentKind;
+  id: string;
+  color: ColorName;
+  pattern: Pattern;
+  canvas: string;
+  transform: string;
+}) {
+  return (
+    <g transform={transform}>
+      {/* The denim jacket is drawn open: show its inside through the front, not the tile. */}
+      {kind === "denim" && (
+        <>
+          <path d="M88 87 H112 V160 H88 Z" fill={garmentColors[color] ?? "#ffffff"} />
+          <path d="M88 87 H112 V160 H88 Z" fill={INK} fillOpacity={0.3} />
+        </>
+      )}
+      <GarmentPiece kind={kind} color={color} pattern={pattern} id={id} canvas={canvas} />
+    </g>
+  );
+}
+
+function DbBlazerArt({ fill, canvas }: { fill: string; canvas: string }) {
   // Paths verbatim from the reference; the framing is re-centred (its transform crops the left sleeve).
   return (
     <g transform="translate(-45 -77) scale(1.05)">
       <path d="M70 84 Q84 88 94 84.5 L106 84.5 Q116 88 130 84 L128.5 101 Q121 118 119.5 133 Q123.5 152 124.5 175 Q112 178 100 178 Q88 178 75.5 175 Q76.5 152 80.5 133 Q79 118 71.5 101 Z" fill={fill} {...ST} />
       <path d="M70 84 Q59.5 88 59 106 L58 170 L67.5 170 L69.5 128 Q70.5 110 71.5 101 Z" fill={fill} {...ST} />
       <path d="M130 84 Q140.5 88 141 106 L142 170 L132.5 170 L130.5 128 Q129.5 110 128.5 101 Z" fill={fill} {...ST} />
-      <path d="M93.5 83.5 L106.5 83.5 L100 121.5 Z" fill={CANVAS} {...ST} />
+      <path d="M93.5 83.5 L106.5 83.5 L100 121.5 Z" fill={canvas} {...ST} />
       <path d="M93.5 83 L100 121.5 L86 104 L79.5 93 L77.5 88 L84.5 91.8 L89 85.6 Z" fill={fill} {...ST} />
       <path d="M106.5 83 L100 121.5 L114 104 L120.5 93 L122.5 88 L115.5 91.8 L111 85.6 Z" fill={fill} {...ST} />
       <path d="M100 121 Q101.5 150 102.5 178" stroke={INK} strokeWidth={1.2} fill="none" />
@@ -279,14 +335,15 @@ interface Props {
 
 export default function GarmentArt({ kind, color, pattern = "solid", label, background = CANVAS, className }: Props) {
   const clipId = `garment-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const shape = shapes[kind];
+  // Tartan trousers (navy, burgundy): the model's own trouser drawing in that tartan, like the blazer.
+  const shape = kind === "trousers" && tartanOf(color, pattern) ? TARTAN_TROUSERS : shapes[kind];
   const fill = garmentColors[color] ?? "#ffffff";
 
   return (
     <svg viewBox="0 0 120 120" role="img" aria-label={label} className={className ?? "block h-full w-full"}>
       {background && <rect width="120" height="120" fill={background} />}
       {shape.before}
-      {shape.custom?.(fill, clipId)}
+      {shape.custom?.(fill, clipId, { color, pattern, canvas: background ?? "#ffffff" })}
       {!shape.custom && <path d={shape.body} fill={fill} />}
       {!shape.custom && pattern !== "solid" && (
         <>

@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { RotateCw } from "lucide-react";
-import GarmentImage from "@/components/GarmentImage";
-import { Button, Card, Pill } from "@/components/ui";
+import GarmentTile from "@/components/GarmentTile";
+import { Button, Kicker, PageTitle } from "@/components/ui";
 import { sortBySlot } from "@/lib/outfit";
 import type { OutfitItem } from "@/lib/types";
 
@@ -42,23 +42,26 @@ export default function CatalogPicks({ occasion }: { occasion: string }) {
   const search = () => find(text.trim() || `${occasion} outfit`, 0);
 
   return (
-    <Card as="section" aria-labelledby="catalog-title" className="p-5 sm:px-6 sm:py-[22px]">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 id="catalog-title" className="mr-1 text-[22px] font-black tracking-[-0.01em]">
-          Discover new pieces
-        </h2>
+    <section aria-labelledby="catalog-title" className="flex flex-col gap-4 border-t border-ink pt-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Kicker>From the catalog</Kicker>
+          <PageTitle as="h2" size="md" id="catalog-title" className="mt-1">
+            Discover <em>new pieces</em>
+          </PageTitle>
+        </div>
         {items && (
-          <Pill size="sm" className="ml-auto" onClick={() => void find(query, variant + 1)}>
+          <Button variant="text" onClick={() => void find(query, variant + 1)}>
             <RotateCw size={14} aria-hidden="true" /> Shuffle
-          </Pill>
+          </Button>
         )}
       </div>
-      <p className="mt-1 text-muted">
+      <p className="text-muted">
         Pieces from the catalog that fit what you&apos;re after, picked by our recommendation model.
       </p>
 
       <form
-        className="mt-4 flex flex-wrap items-center gap-3"
+        className="flex flex-wrap items-center gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           void search();
@@ -73,7 +76,7 @@ export default function CatalogPicks({ occasion }: { occasion: string }) {
           onChange={(e) => setText(e.target.value)}
           placeholder={`Describe a piece, or leave blank for ${occasion.toLowerCase()}`}
           maxLength={200}
-          className="min-w-0 flex-1 rounded-full border-2 border-ink bg-white px-5 py-2.5 text-base outline-none placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-raspberry"
+          className="min-w-0 flex-[1_1_240px] border-0 border-b-[1.5px] border-ink bg-transparent py-2.5 text-base outline-none placeholder:text-muted focus-visible:border-raspberry"
         />
         <Button type="submit" loading={loading}>
           Find pieces
@@ -81,26 +84,23 @@ export default function CatalogPicks({ occasion }: { occasion: string }) {
       </form>
 
       {error && (
-        <p role="alert" className="mt-4 text-[15px] text-raspberry">
+        <p role="alert" className="text-[15px] text-raspberry">
           The recommender didn&apos;t answer. It may be waking up, so try again in a few seconds.
         </p>
       )}
 
       {items && (
-        <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" aria-busy={loading}>
+        <ul
+          className="mt-2 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] sm:gap-x-6"
+          aria-busy={loading}
+        >
           {sortBySlot(items).map(({ slot, item }) => (
-            <li key={slot} className="text-center">
-              <Card size="sm" className="p-1.5">
-                <div className="aspect-square overflow-hidden rounded-[10px]">
-                  <GarmentImage item={item} />
-                </div>
-              </Card>
-              <p className="mt-2.5 text-[11px] font-extrabold tracking-[0.06em] uppercase">{slot}</p>
-              <p className="text-[13px] text-muted">{item.name}</p>
+            <li key={item.id}>
+              <GarmentTile item={item} meta={slot} size="sm" />
             </li>
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }

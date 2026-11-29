@@ -1,20 +1,20 @@
 import { cx } from "./cx";
 
-// Small rounded label: track fill, 1.5px ink border. tone="mustard" for the "auto" badge.
+// Small uppercase label. tone="mustard" is the filled "auto" badge.
 export default function Tag({
-  tone = "track",
+  tone = "plain",
   className,
   children,
 }: {
-  tone?: "track" | "mustard";
+  tone?: "plain" | "mustard";
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <span
       className={cx(
-        "inline-block whitespace-nowrap rounded-full border-[1.5px] border-ink px-[9px] py-[3px] text-[11.5px] font-bold leading-tight text-ink",
-        tone === "mustard" ? "bg-mustard" : "bg-track",
+        "inline-block whitespace-nowrap text-[11px] font-bold tracking-[0.12em] uppercase",
+        tone === "mustard" ? "rounded-full bg-mustard px-2.5 py-0.5 text-ink" : "text-muted",
         className,
       )}
     >

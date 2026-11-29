@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { buckleColor as buckle, garmentColors } from "@/lib/colors";
-import type { ClothingItem, GarmentKind, LookSlot, ModelStyle, Pattern } from "@/lib/types";
-import { BALAYAGE, FEM_HAIR_BACK, FEM_HAIR_FRONT, FEM_HAIR_PART, FEM_HAIR_STRANDS, FEM_HAIR_SWOOPS } from "./modelHair";
+import type { ClothingItem, GarmentKind, ModelStyle, Pattern } from "@/lib/types";
+import { DEFAULT_HAIRSTYLES, Ears, hairLayers, hairstyleFor, hairstyleInfo, type Hairstyles } from "./hairstyles";
 
 // The Fitting Room / Stylist model: a flat SVG drawing (never a photo), 200×330 canvas.
 // Paths are copied from design/model_v6/model_reference.html (v6: feminine hair, grey
@@ -17,7 +17,8 @@ export const SKIN_TONES = ["#f3d4bf", "#e2b08c", "#c98e6b", "#9a6646", "#5e3b28"
 export type SkinTone = (typeof SKIN_TONES)[number];
 
 // Hair colour is its own setting (design/model_v6/notes.md). Only Brown, the default, has
-// balayage ends; the others are a plain fill with lighter strand lines. Brows use the root colour.
+// lighter ends (on Curtain bangs and Long waves); the others are a plain fill with lighter strand
+// lines. Brows use the root colour.
 export const HAIR_COLORS = [
   { id: "black", name: "Black", hair: "#141010", strand: "#3a302c" },
   { id: "darkBrown", name: "Dark brown", hair: "#33231a", strand: "#5e4434" },
@@ -31,13 +32,13 @@ export const DEFAULT_HAIR: HairColor = "brown";
 type HairSpec = { hair: string; strand: string; ends?: string };
 const hairSpec = (id: HairColor): HairSpec => HAIR_COLORS.find((h) => h.id === id) ?? HAIR_COLORS[2];
 
-// One item per slot (see LookSlot in lib/types.ts).
-export type ModelSlot = LookSlot;
-export type ModelOutfit = Partial<Record<ModelSlot, ClothingItem>>;
+// The pieces worn, in outfit order (lib/outfit.ts toModelOutfit). One is drawn per layer.
+export type ModelOutfit = readonly ClothingItem[];
 
 const INK = "#1d1a16";
 const BASE = "#f4eee2"; // plain tank / shorts drawn when a slot is empty
 const GOLD = "#c9a35c";
+const WHITE = "#ffffff";
 
 // ---------------------------------------------------------------------------------------------
 // Colour helpers: crease lines, collar edges etc. are a lighter/darker shade of the item colour.
@@ -62,7 +63,20 @@ const shadesOf = (hex: string) => EXACT_SHADES[hex] ?? { dark: mix(hex, 0, 0.2),
 
 // fill: item colour; accent: one derived shade; dark/light: the two shades v6 uses for seams,
 // creases and lapel edges; id: unique per garment per Model, for <pattern> ids.
-type Ctx = { fill: string; accent: string; dark: string; light: string; skin: string; id: string };
+// paint: what the parts are filled with when it isn't the plain fill (the navy tartan <pattern>).
+// inner: the top worn under an outerwear piece, shown in its V (none: bare skin).
+type Ctx = {
+  fill: string;
+  accent: string;
+  dark: string;
+  light: string;
+  skin: string;
+  id: string;
+  paint?: string;
+  tartan?: TartanSpec; // the tartan `paint` points at
+  inner?: { fill: string; kind: GarmentKind };
+  masc?: boolean;
+};
 type Draw = React.ReactNode | ((c: Ctx) => React.ReactNode);
 const render = (d: Draw, c: Ctx) => (typeof d === "function" ? d(c) : d);
 
@@ -77,6 +91,10 @@ type Shape = Piece & {
   over?: Piece; // a second piece drawn completely on top of the first (v6 blazer sleeves)
   collar?: Piece; // drawn after the neck, so it sits over it
   scaleX?: number; // horizontal scale around x=100, to fit a shape drawn for the other body
+  // Fitted outerwear (nipped waist): while it's worn, the layers under it are clipped to its body
+  // and to everything below `hem` (the side hem's y), so the top never shows at the waist beside
+  // the sleeves; that gap shows the background, as on a person standing with arms down.
+  fitted?: { hem: number };
   shift?: [number, number]; // move a shape drawn for the other body (e.g. a bag to the other hand)
 };
 
@@ -120,8 +138,111 @@ const body = {
 };
 
 // Shared pieces of geometry
-const FEM_TORSO = "M73 84 Q100 92 127 84 L123 142 Q100 146 77 142 Z";
-const MASC_TORSO = "M73 84 Q100 94 127 84 L123 150 H77 Z"; // v5: tucked in at the waist
+
+// Tops and dresses join the arms. The arms are drawn first; each top's sides then follow the
+// arm's inner edge (from the arm paths in `body`), overlapping it by ARM_OVERLAP from the armpit
+// to just above the waist, so arm and torso always touch. Under a sleeve, a side follows the
+// sleeve's inner seam instead, so no extra outline shows on the sleeve. At the waist the side
+// steps in a little to the tucked hem (or the dress's waist seam).
+const ARM_INNER: Record<ModelStyle, [number, number][]> = {
+  feminine: [[70, 86], [69, 122], [66, 186]],
+  masculine: [[68, 86], [67, 122], [64, 186]],
+};
+const ARM_OVERLAP = 1.2;
+const armX = (style: ModelStyle, y: number) => {
+  const [[x0, y0], [x1, y1], [x2, y2]] = ARM_INNER[style];
+  return y <= y1 ? x0 + ((x1 - x0) * (y - y0)) / (y1 - y0) : x1 + ((x2 - x1) * (y - y1)) / (y2 - y1);
+};
+const r1 = (n: number) => Math.round(n * 10) / 10;
+type Pt = [number, number];
+
+/**
+ * A top's (or dress's) body. `top` runs from the left shoulder across the neckline to the right
+ * shoulder. `under` is the left side from the shoulder down to where it meets the arm (the
+ * armhole, or a sleeve's inner seam). The side then hugs the arm to `waist - 6` and steps in to
+ * the waist corner; `bottom(lx)` closes the shape from the right waist corner to the left one.
+ */
+function torso(style: ModelStyle, top: string, under: Pt[], waist: number, bottom: (lx: number) => string) {
+  const lastY = under.at(-1)?.[1] ?? 84;
+  const hugYs = [lastY + 4, 122, waist - 6].filter((y, i, a) => y > lastY && y <= waist - 6 && a.indexOf(y) === i);
+  const left: Pt[] = [...under, ...hugYs.map((y): Pt => [r1(armX(style, y) - ARM_OVERLAP), y])];
+  const lx = r1(armX(style, waist) - ARM_OVERLAP + 2.5);
+  const down = left.map(([x, y]) => `L${r1(200 - x)} ${y}`).join(" ");
+  const up = [...left].reverse().map(([x, y]) => `L${x} ${y}`).join(" ");
+  return `${top} ${down} L${r1(200 - lx)} ${waist} ${bottom(lx)} ${up} Z`;
+}
+// Sleeveless armhole: from the shoulder seam curving down to the arm.
+const armhole = (style: ModelStyle): Pt[] => [[72.6, 89], [71.4, 94], [r1(armX(style, 99) - ARM_OVERLAP), 99]];
+
+/**
+ * A fitted top's body (tee, shell, button-up). Like `torso`, but the side follows the figure:
+ * from the armhole (or a sleeve's inner seam) it overlaps the arm's inner edge down the chest to
+ * `fit.hugTo`, then curves in (`fit.ctrl`) to the waist corner `fit.waist`, so the tucked hem is
+ * the width of the trousers or skirt instead of a box as wide as the arms. `armholeCtrl` curves
+ * the seam from the shoulder to the first side point.
+ */
+interface Fit {
+  hugTo: number;
+  ctrl: Pt;
+  waist: Pt;
+  /** closes the hem from the right waist corner to the left one */
+  hem: string;
+}
+function fitted(style: ModelStyle, top: string, under: Pt[], fit: Fit, armholeCtrl?: Pt) {
+  const lastY = under.at(-1)![1];
+  const hugYs = [lastY + 4, 112, 118, fit.hugTo].filter((y, i, a) => y > lastY && y <= fit.hugTo && a.indexOf(y) === i);
+  const side: Pt[] = [...under, ...hugYs.map((y): Pt => [r1(armX(style, y) - ARM_OVERLAP), y])];
+  const m = ([x, y]: Pt) => `${r1(200 - x)} ${y}`;
+  const at = ([x, y]: Pt) => `${x} ${y}`;
+  const start = top.slice(1).split(" ").slice(0, 2).map(Number) as Pt;
+  const last = side.at(-1)!;
+  const down = side.map((pt, i) => (i === 0 && armholeCtrl ? `Q${m(armholeCtrl)} ${m(pt)}` : `L${m(pt)}`)).join(" ");
+  const up = side.slice(0, -1).reverse().map((pt) => `L${at(pt)}`).join(" ");
+  const close = armholeCtrl ? `Q${at(armholeCtrl)} ${at(start)}` : `L${at(start)}`;
+  return `${top} ${down} Q${m(fit.ctrl)} ${m(fit.waist)} ${fit.hem} Q${at(fit.ctrl)} ${at(last)} ${up} ${close} Z`;
+}
+const FIT: Record<ModelStyle, Fit> = {
+  // feminine: a slight curve in at the waist, tucked into the waistband (78-122 at y138)
+  feminine: { hugTo: 112, ctrl: [71.4, 128], waist: [78, 138.6], hem: "Q100 142.6 78 138.6" },
+  // masculine: straighter, tucked into the waistband (79-121 at y148), never wider than his shoulders
+  masculine: { hugTo: 116, ctrl: [70.6, 134], waist: [79, 150], hem: "H79" },
+};
+
+// Shoulders: a gentle slope from the neck down to the shoulder seam (over the arm's top), like
+// the blazer's shoulder line. Crew neckline: follows the base of the neck.
+const TEE_TOP = {
+  feminine: "M71 86 Q82 84 93.4 84.2 Q100 89.4 106.6 84.2 Q118 84 129 86",
+  masculine: "M69 86 Q80 84 91.4 84.2 Q100 89.4 108.6 84.2 Q120 84 131 86",
+};
+// The crew's rib: a thin line in a darker shade of the tee, just inside the neckline.
+const CREW_RIB = { feminine: "M92.6 85.6 Q100 92.2 107.4 85.6", masculine: "M90.6 85.6 Q100 92.2 109.4 85.6" };
+const crewRib = (style: ModelStyle) => (ctx: Ctx) => line(CREW_RIB[style], 0.8, 1, mix(ctx.fill, 0, 0.13));
+// Short sleeves: from the shoulder seam over the arm's cap, angled a little outward along the
+// arm and narrowing to the hem; the arm carries on out of the sleeve. The inner seam runs from
+// the armpit to the hem, where the body's side then overlaps the arm.
+const TEE_UNDER: Record<ModelStyle, Pt[]> = {
+  feminine: [[71.8, 97], [69.2, 106.8]],
+  masculine: [[69.8, 97], [67.2, 107]],
+};
+// The armhole seam curves from the shoulder down to the armpit (drawn over the sleeve).
+const ARMHOLE_CTRL: Record<ModelStyle, Pt> = { feminine: [73.2, 92], masculine: [71.2, 92] };
+const mirrorPath = (d: string) =>
+  d.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x: string, y: string) => `${r1(200 - Number(x))} ${y}`);
+const sleevePair = (d: string) => [d, mirrorPath(d)];
+
+const FEM_TEE_SLEEVES = sleevePair("M71 86 Q61 87.6 59.4 104.6 L69.2 106.8 L71.8 97 Q73.2 92 71 86 Z");
+const MASC_TEE_SLEEVES = sleevePair("M69 86 Q58.6 87.4 56.6 104.4 L67.2 107 L69.8 97 Q71.2 92 69 86 Z");
+const FEM_TEE = fitted("feminine", TEE_TOP.feminine, TEE_UNDER.feminine, FIT.feminine, ARMHOLE_CTRL.feminine);
+const MASC_TEE = fitted("masculine", TEE_TOP.masculine, TEE_UNDER.masculine, FIT.masculine, ARMHOLE_CTRL.masculine);
+const FEM_SHELL = fitted("feminine", "M73 84 Q100 92 127 84", armhole("feminine"), FIT.feminine);
+const MASC_SHELL = fitted("masculine", "M73 84 Q100 94 127 84", armhole("masculine"), FIT.masculine);
+
+/** Skin under the tops, from shoulder to shoulder: a scoop, V or armhole shows the body, and
+ *  the neck always meets it. Kept just under the shoulder line so it never shows above a top. */
+const CHEST: Record<ModelStyle, string> = {
+  feminine: "M75 87.4 L93 84.4 L107 84.4 L125 87.4 L130 112 L70 112 Z",
+  masculine: "M73 87.4 L91 84.4 L109 84.4 L127 87.4 L132 112 L68 112 Z",
+};
 const FEM_PANTS = "M78 138 Q100 142 122 138 L121 150 L117 300 H102.5 L100 168 L97.5 300 H83 L79 150 Z";
 const MASC_PANTS = ["M79 148 H99.5 L98 302 H84 Z", "M100.5 148 H121 L116 302 H102 Z", "M79 148 H121 V158 H79 Z"];
 const FEM_COAT = [
@@ -181,26 +302,53 @@ const SNEAKERS: Shape = {
   details: <path d="M73 311 H99 M101 311 H127" stroke={INK} strokeWidth={2.4} />,
 };
 
-// v5 loafers (masculine reference)
-const LOAFERS: Shape = {
-  parts: [
-    "M77 299 H98 V308 Q98 314 92 314 H80.5 Q74 314 75 308 Z",
-    "M102 299 H123 L125 308 Q126 314 119.5 314 H108 Q102 314 102 308 Z",
-  ],
-  details: ({ accent }) => (
+// Loafers and oxfords from design/shoes_snippet.txt: a pair turned slightly outward, the left shoe
+// drawn first and the right one mirrored. Paths are exact; only the upper (#1b1919 in the file)
+// takes the item's colour.
+const SHOE_UPPER = "M86.5 300 H97.6 L98.2 310.4 Q98.3 313.7 95.2 313.9 L78.6 313.9 Q71.6 313.7 71.9 310.9 Q72.3 308.4 77.6 306.9 Q83 305.4 86.5 300 Z";
+
+function OneDressShoe({ kind, upper }: { kind: "loafers" | "oxfords"; upper: string }) {
+  return (
     <>
-      <path d="M79 305 H95 M105 305 H121" stroke={accent} strokeWidth={1.4} />
-      <path
-        d="M80 310 Q84 308 88 309 M110 310 Q114 308 118 309"
-        stroke="#ffffff"
-        strokeOpacity={0.35}
-        strokeWidth={1.2}
-        fill="none"
-        strokeLinecap="round"
-      />
+      <path d={SHOE_UPPER} fill={upper} stroke="#1d1a16" strokeWidth={1.4} strokeLinejoin="round" />
+      {kind === "loafers" ? (
+        <>
+          <path d="M78.6 308.6 Q81 306.2 85.6 305.6 Q90 305.4 92.8 306.4" fill="none" stroke="#3a3636" strokeWidth={0.8} />
+          <path d="M84.4 308.2 L93.6 307.6" fill="none" stroke="#3a3636" strokeWidth={1.6} strokeLinecap="round" />
+          <path d="M87.6 307.9 L90.2 307.8" stroke="#0b0a0a" strokeWidth={0.8} strokeLinecap="round" />
+        </>
+      ) : (
+        <>
+          <path d="M79.2 306.9 Q81.4 310 80 313.6" fill="none" stroke="#3a3636" strokeWidth={0.8} />
+          <path d="M87.4 302.4 L95.4 302.1 L94.6 306.8 L86.6 307.2 Z" fill="#2a2727" stroke="#3a3636" strokeWidth={0.6} />
+          <path d="M87.6 303.4 L95.0 303.1" stroke="#5a5654" strokeWidth={0.55} strokeLinecap="round" />
+          <path d="M87.35 304.59999999999997 L94.75 304.3" stroke="#5a5654" strokeWidth={0.55} strokeLinecap="round" />
+          <path d="M87.1 305.79999999999995 L94.5 305.5" stroke="#5a5654" strokeWidth={0.55} strokeLinecap="round" />
+        </>
+      )}
+      <path d="M72.2 311.9 Q73.2 314.9 78.6 314.9 L95.2 314.9 Q98.6 314.6 98.6 310.8" fill="none" stroke="#0b0a0a" strokeWidth={1.9} strokeLinecap="round" />
+      <path d="M94.8 314.9 H98.6 V312.4" fill="none" stroke="#0b0a0a" strokeWidth={1.6} strokeLinejoin="round" />
+      <path d="M74.6 310.2 Q76.6 308.6 80.2 308" fill="none" stroke="#ffffff" strokeOpacity={0.35} strokeWidth={0.9} strokeLinecap="round" />
     </>
-  ),
-};
+  );
+}
+
+/** The pair in the model's 200 x 330 space. Also used by GarmentArt for the thumbnails. */
+export function DressShoes({ kind, upper }: { kind: "loafers" | "oxfords"; upper: string }) {
+  return (
+    <>
+      <OneDressShoe kind={kind} upper={upper} />
+      <g transform="translate(200 0) scale(-1 1)">
+        <OneDressShoe kind={kind} upper={upper} />
+      </g>
+    </>
+  );
+}
+
+const dressShoes = (kind: "loafers" | "oxfords"): Shape => ({
+  parts: [],
+  details: ({ fill }) => <DressShoes kind={kind} upper={fill} />,
+});
 
 // Bags ------------------------------------------------------------------------------------------
 
@@ -224,20 +372,6 @@ const TOP_HANDLE: Shape = {
     <>
       <path d="M123 207 H152" stroke={INK} strokeWidth={1.4} strokeOpacity={0.6} />
       <rect x="135" y="204.5" width="5" height="4.5" rx="1" fill={GOLD} stroke={INK} strokeWidth={1} />
-    </>
-  ),
-};
-
-// v5 sunglasses, worn on the face (same face geometry on both bodies)
-const SUNGLASSES: Shape = {
-  parts: [
-    "M82.5 45.5 H98.5 Q98.5 55 91 55 Q83 55 82.5 45.5 Z",
-    "M101.5 45.5 H117.5 Q117 55 109 55 Q101.5 55 101.5 45.5 Z",
-  ],
-  details: (
-    <>
-      <path d="M98.5 47 H101.5 M82.5 46 L80 45 M117.5 46 L120 45" stroke={INK} strokeWidth={1.6} />
-      <path d="M85 48 L88 51 M104 48 L107 51" stroke="#ffffff" strokeOpacity={0.45} strokeWidth={1.1} strokeLinecap="round" />
     </>
   ),
 };
@@ -288,18 +422,94 @@ const LEATHER: Shape = {
   },
 };
 
+// Denim jacket: the leather jacket's cropped cut, with a point collar, chest flap pockets,
+// shank buttons, yokes, waistband and cuffs, top-stitched in copper.
+const STITCH = "#c9893a";
+const DENIM: Shape = {
+  parts: LEATHER.parts,
+  details: ({ dark, light }) => (
+    <>
+      {/* yokes and front panel seams */}
+      <path d="M68 104 Q80 100.5 92 103 M132 104 Q120 100.5 108 103" stroke={dark} strokeWidth={1.1} fill="none" />
+      <path d="M81 117 L82.5 151 M119 117 L117.5 151" stroke={dark} strokeWidth={1} fill="none" />
+      {/* waistband and cuffs */}
+      <path d="M72.6 151 L92.1 150.6 M127.4 151 L107.9 150.6" stroke={dark} strokeWidth={1.2} />
+      <path d="M51.8 170 H66.7 M133.3 170 H148.2" stroke={dark} strokeWidth={1.2} />
+      {/* copper top-stitching */}
+      <path
+        d="M90.6 92 L90.2 158 M109.4 92 L109.8 158 M69 106 Q80 102.5 91 105 M131 106 Q120 102.5 109 105 M73.5 153 H91 M126.5 153 H109"
+        stroke={STITCH}
+        strokeWidth={0.7}
+        strokeDasharray="1.6 1.2"
+        fill="none"
+      />
+      {/* chest flap pockets */}
+      <path d="M75 108 H88 L87.6 114 L81.5 116.2 L75.4 114 Z M125 108 H112 L112.4 114 L118.5 116.2 L124.6 114 Z" fill="none" stroke={INK} strokeWidth={1.1} strokeLinejoin="round" />
+      {/* shank buttons */}
+      {[[81.5, 113.4], [118.5, 113.4], [89.4, 110], [89.4, 125], [89.4, 140], [110.6, 110], [110.6, 125], [110.6, 140]].map(([x, y]) => (
+        <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" fill="#b9bcc0" stroke={INK} strokeWidth={0.6} />
+      ))}
+      {/* fade on the panels */}
+      <path d="M57 100 Q55.5 122 56.5 150 M143 100 Q144.5 122 143.5 150 M74 120 Q76 134 78 146 M126 120 Q124 134 122 146" stroke={light} strokeWidth={2.2} strokeOpacity={0.55} fill="none" strokeLinecap="round" />
+    </>
+  ),
+  collar: {
+    parts: ["M93 86 L79.5 84 L77 96.5 L89 100 Z", "M107 86 L120.5 84 L123 96.5 L111 100 Z"],
+    details: ({ dark }) => (
+      <path d="M80.5 87 L78.6 95.4 L88.3 98.2 M119.5 87 L121.4 95.4 L111.7 98.2" stroke={dark} strokeWidth={0.8} fill="none" />
+    ),
+  },
+};
+
 // v6 ------------------------------------------------------------------------------------------
 // design/model_v6/model_reference.html. Fixed colours: buttons and the gold chain.
 const BUTTON = "#2b2b2e";
+
+/** The open V of a blazer or coat: the top worn under it, else skin. The fine gold chain is only
+ *  drawn on bare skin, and never on the masculine model. */
+function OpenV({ ctx, tip, chain }: { ctx: Ctx; tip: number; chain: boolean }) {
+  const v = `M93.5 83.5 L106.5 83.5 L100 ${tip} Z`;
+  const { inner, skin } = ctx;
+  if (inner) {
+    return (
+      <>
+        <path d={v} fill={inner.fill} />
+        {inner.kind === "shirt" ? (
+          <>
+            <path d="M95.6 83.5 L100 93 L104.4 83.5 Z" fill={skin} />
+            <path d="M95 83.5 L97.6 92.5 L100 93 M105 83.5 L102.4 92.5 L100 93" {...THIN} fill="none" />
+          </>
+        ) : (
+          <>
+            <path d="M95 83.5 Q100 89.5 105 83.5 Z" fill={skin} />
+            <path d="M95 84 Q100 89.5 105 84" {...THIN} fill="none" />
+          </>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <path d={v} fill={skin} />
+      {chain && !ctx.masc && (
+        <>
+          <path d="M95.6 86 Q100 98 104.4 86" stroke={GOLD} strokeWidth={0.7} fill="none" />
+          <circle cx="100" cy="97.6" r="1" fill={GOLD} />
+        </>
+      )}
+    </>
+  );
+}
 const THIN = { stroke: INK, strokeWidth: 1.2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 // Fitted double-breasted blazer: structured shoulders, nipped waist, hip-length, sleeves on top.
 const DB_BLAZER: Shape = {
+  fitted: { hem: 175 },
   parts: [
     "M70 84 Q84 88 94 84.5 L106 84.5 Q116 88 130 84 L128.5 101 Q121 118 119.5 133 Q123.5 152 124.5 175 Q112 178 100 178 Q88 178 75.5 175 Q76.5 152 80.5 133 Q79 118 71.5 101 Z",
   ],
   // princess seams, front edge of the overlap, flap pockets, breast welt
-  details: ({ fill, dark }) => (
+  details: ({ fill, paint, dark }) => (
     <>
       <path
         d="M84 104 Q82.5 120 86 134 Q87.5 152 86.5 176 M116 104 Q117.5 120 114 134 Q112.5 152 113.5 176"
@@ -310,7 +520,7 @@ const DB_BLAZER: Shape = {
       <path d="M100 121 Q101.5 150 102.5 178" stroke={INK} strokeWidth={1.2} fill="none" />
       <path
         d="M78.5 156 L91 157 L90.6 162 L78.4 161.2 Z M121.5 156 L109 157 L109.4 162 L121.6 161.2 Z"
-        fill={fill}
+        fill={paint ?? fill}
         {...THIN}
       />
       <path d="M109.5 111 L119 108.5" stroke={INK} strokeWidth={1.4} strokeLinecap="round" />
@@ -330,15 +540,9 @@ const DB_BLAZER: Shape = {
       </>
     ),
   },
-  // Deep V with skin (no shirt) and a fine gold chain, then peak lapels and six buttons.
+  // Deep V (skin and a fine gold chain, or the top worn under it), then peak lapels and six buttons.
   collar: {
-    under: ({ skin }) => (
-      <>
-        <path d="M93.5 83.5 L106.5 83.5 L100 121.5 Z" fill={skin} />
-        <path d="M95.6 86 Q100 98 104.4 86" stroke={GOLD} strokeWidth={0.7} fill="none" />
-        <circle cx="100" cy="97.6" r="1" fill={GOLD} />
-      </>
-    ),
+    under: (ctx) => <OpenV ctx={ctx} tip={121.5} chain />,
     parts: [
       "M93.5 83 L100 121.5 L86 104 L79.5 93 L77.5 88 L84.5 91.8 L89 85.6 Z",
       "M106.5 83 L100 121.5 L114 104 L120.5 93 L122.5 88 L115.5 91.8 L111 85.6 Z",
@@ -365,6 +569,50 @@ export const DB_BUTTONS = [
   [93, 151],
   [107, 151],
 ] as const;
+
+// Knee-length single-breasted overcoat (the grey and black overcoats' photos): the blazer's
+// shoulders, a straight body to the knee, notch lapels, three buttons, flap pockets, long sleeves.
+const OVERCOAT: Shape = {
+  fitted: { hem: 234 },
+  parts: [
+    "M70 84 Q84 88 94 84.5 L106 84.5 Q116 88 130 84 L128.5 101 Q125.5 120 125.2 140 Q125.6 190 128 234 Q100 238 72 234 Q74.4 190 74.8 140 Q74.5 120 71.5 101 Z",
+  ],
+  details: ({ fill, paint, dark }) => (
+    <>
+      <path d="M100.5 118 Q101.5 176 102 236.5" stroke={INK} strokeWidth={1.2} fill="none" />
+      <path d="M86 106 Q84.5 140 86.5 235 M114 106 Q115.5 140 113.5 235" stroke={dark} strokeWidth={0.9} fill="none" />
+      <path
+        d="M77 180 L91 181 L90.6 186.5 L76.8 185.7 Z M123 180 L109 181 L109.4 186.5 L123.2 185.7 Z"
+        fill={paint ?? fill}
+        {...THIN}
+      />
+      <path d="M108.5 116 L118 113.5" stroke={INK} strokeWidth={1.3} strokeLinecap="round" />
+      {[130, 152, 174].map((y) => (
+        <g key={y}>
+          <circle cx="104.2" cy={y} r="1.8" fill={BUTTON} />
+          <circle cx="103.7" cy={y - 0.5} r=".5" fill="#ffffff" fillOpacity={0.5} />
+        </g>
+      ))}
+    </>
+  ),
+  over: {
+    parts: [
+      "M70 84 Q59.5 88 59 106 L58 185 L68 185 L69.5 128 Q70.5 110 71.5 101 Z",
+      "M130 84 Q140.5 88 141 106 L142 185 L132 185 L130.5 128 Q129.5 110 128.5 101 Z",
+    ],
+    details: ({ dark }) => (
+      <path d="M64 120 Q63.5 140 63 160 M136 120 Q136.5 140 137 160 M58.4 179 H67.8 M132.2 179 H141.6" stroke={dark} strokeWidth={0.9} fill="none" />
+    ),
+  },
+  collar: {
+    under: (ctx) => <OpenV ctx={ctx} tip={118} chain={false} />,
+    parts: [
+      "M93.5 83 L100 118 L84.5 99 L82 92.5 L86.6 94.2 L85.4 89 L89.5 85.2 Z",
+      "M106.5 83 L100 118 L115.5 99 L118 92.5 L113.4 94.2 L114.6 89 L110.5 85.2 Z",
+    ],
+    details: ({ light }) => <path d="M90.5 90 L98.5 114 M109.5 90 L101.5 114" stroke={light} strokeWidth={0.8} />,
+  },
+};
 
 // Matching wide-leg trousers, full length, pressed creases. The reference path starts at y=158,
 // under the hip-length blazer. The waistband part above it is hidden by the blazer and joins the
@@ -418,6 +666,86 @@ export function TortoiseFrames({ id }: { id: string }) {
   );
 }
 
+// Sunglasses, each matched to its photo (same face geometry on both bodies; drawn under the front
+// hair). The frame takes the item's colour; the lenses are a vertical grey gradient. Also used by
+// GarmentArt, so the thumbnails are the same drawings. `id` must be unique (gradient ids).
+
+/** Oversized rounded-square sunglasses (the Tinted Sunglasses): thick glossy acetate, a solid
+ *  bridge with a keyhole underneath, and a see-through gradient tint (dark at the top, almost
+ *  clear at the bottom), so the eyes show faintly through it. */
+export function SquareShades({ id, frame }: { id: string; frame: string }) {
+  const outer = "M84.6 42.8 H96 Q98.4 42.8 98.4 45.2 V52.4 Q98.4 56.4 94.4 56.4 H85.8 Q81.6 56.4 81.6 52.2 V45.6 Q81.6 42.8 84.6 42.8 Z";
+  const inner = "M85.4 44.6 H95.6 Q96.6 44.6 96.6 45.6 V52 Q96.6 54.6 94 54.6 H86.2 Q83.4 54.6 83.4 51.8 V46 Q83.4 44.6 85.4 44.6 Z";
+  const lens = (mirror: boolean) => (
+    <g transform={mirror ? "translate(200 0) scale(-1 1)" : undefined}>
+      <path d={inner} fill={`url(#${id})`} />
+      <path d={`${outer} ${inner}`} fill={frame} fillRule="evenodd" />
+      <path d={outer} fill="none" stroke={INK} strokeWidth={1} strokeLinejoin="round" />
+      <path d={inner} fill="none" stroke={INK} strokeWidth={0.6} strokeOpacity={0.6} />
+      {/* gloss along the top of the frame, and a small shine on the lens */}
+      <path d="M85.2 43.7 H95.4" stroke="#ffffff" strokeOpacity={0.35} strokeWidth={0.6} strokeLinecap="round" />
+      <path d="M85.6 49.8 L88.2 45.8" stroke="#ffffff" strokeOpacity={0.55} strokeWidth={0.9} strokeLinecap="round" />
+      {/* temple hinge at the top outer corner */}
+      <path d="M81.8 44.6 L79.8 45.6" stroke={frame} strokeWidth={1.6} strokeLinecap="round" />
+    </g>
+  );
+  return (
+    <>
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="44.6" x2="0" y2="54.6">
+          <stop offset="0" stopColor="#1a171a" stopOpacity={0.92} />
+          <stop offset="0.45" stopColor="#1a171a" stopOpacity={0.7} />
+          <stop offset="1" stopColor="#1a171a" stopOpacity={0.18} />
+        </linearGradient>
+      </defs>
+      {lens(false)}
+      {lens(true)}
+      <path d="M98.4 44.2 Q100 43.2 101.6 44.2 L101.6 46.8 Q100 45.4 98.4 46.8 Z" fill={frame} stroke={INK} strokeWidth={0.8} strokeLinejoin="round" />
+    </>
+  );
+}
+
+/** A heart in model space: lobes on top, point at the bottom, centred on (cx, cy). */
+const heart = (cx: number, cy: number, w: number, h: number) => {
+  const P = (x: number, y: number) => `${r1(cx + x * w)} ${r1(cy + y * h)}`;
+  return `M${P(0, -0.18)} C${P(-0.06, -0.5)} ${P(-0.5, -0.56)} ${P(-0.5, -0.16)} C${P(-0.5, 0.16)} ${P(-0.2, 0.34)} ${P(0, 0.56)} C${P(0.2, 0.34)} ${P(0.5, 0.16)} ${P(0.5, -0.16)} C${P(0.5, -0.56)} ${P(0.06, -0.5)} ${P(0, -0.18)} Z`;
+};
+
+/** Heart-shaped sunglasses (the Black Sunglasses): thick glossy frames, a short solid bridge and
+ *  dark gradient lenses, dark enough that the eyes don't show. */
+export function HeartShades({ id, frame }: { id: string; frame: string }) {
+  const outer = heart(90.8, 49.6, 17, 14);
+  const inner = heart(90.8, 49.9, 13.2, 10.8);
+  const lens = (mirror: boolean) => (
+    <g transform={mirror ? "translate(200 0) scale(-1 1)" : undefined}>
+      <path d={inner} fill={`url(#${id})`} />
+      <path d={`${outer} ${inner}`} fill={frame} fillRule="evenodd" />
+      <path d={outer} fill="none" stroke={INK} strokeWidth={1} strokeLinejoin="round" />
+      <path d={inner} fill="none" stroke={INK} strokeWidth={0.6} strokeOpacity={0.6} />
+      <path d="M84.6 45.2 Q86.6 43.6 89 44.6" stroke="#ffffff" strokeOpacity={0.35} strokeWidth={0.6} strokeLinecap="round" fill="none" />
+      <path d="M86.4 50.6 Q86.6 48 88.8 46.8" stroke="#ffffff" strokeOpacity={0.55} strokeWidth={0.9} strokeLinecap="round" fill="none" />
+      <path d="M82.6 46.6 L80.2 47.4" stroke={frame} strokeWidth={1.6} strokeLinecap="round" />
+    </g>
+  );
+  return (
+    <>
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="45" x2="0" y2="55.8">
+          <stop offset="0" stopColor="#141214" stopOpacity={0.98} />
+          <stop offset="1" stopColor="#141214" stopOpacity={0.9} />
+        </linearGradient>
+      </defs>
+      {lens(false)}
+      {lens(true)}
+      <path d="M98.8 46.4 Q100 45.2 101.2 46.4" fill="none" stroke={INK} strokeWidth={3} strokeLinecap="round" />
+      <path d="M98.8 46.4 Q100 45.2 101.2 46.4" fill="none" stroke={frame} strokeWidth={1.6} strokeLinecap="round" />
+    </>
+  );
+}
+
+const SUNGLASSES: Shape = { parts: [], details: ({ id, fill }) => <SquareShades id={`${id}-lens`} frame={fill} /> };
+const HEART_SUNGLASSES: Shape = { parts: [], details: ({ id, fill }) => <HeartShades id={`${id}-lens`} frame={fill} /> };
+
 // The frames are always tortoiseshell, whatever colour the item is tagged.
 const TORTOISE_GLASSES: Shape = { parts: [], details: ({ id }) => <TortoiseFrames id={`${id}-tort`} /> };
 
@@ -434,18 +762,12 @@ const shirtDetails = (placketEnd: number, buttons: number[], folds: string, elbo
 
 const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
   feminine: {
-    shell: { parts: [FEM_TORSO] },
-    tee: {
-      parts: [
-        "M73 85 Q61.5 89 60.6 106 L69.8 108.5 L72 96 Z",
-        "M127 85 Q138.5 89 139.4 106 L130.2 108.5 L128 96 Z",
-        FEM_TORSO,
-      ],
-    },
+    shell: { parts: [FEM_SHELL] },
+    tee: { parts: [...FEM_TEE_SLEEVES, FEM_TEE], details: crewRib("feminine") },
     // v5 button-up: tucked, open collar with a skin V, 3 buttons, sleeves rolled to the forearm
     shirt: {
       parts: [
-        "M72 84 Q86 88 94 86 L100 100 L106 86 Q114 88 128 84 L124 140 Q100 144 76 140 Z",
+        fitted("feminine", "M72 84 Q86 88 94 86 L100 100 L106 86 Q114 88 128 84", [[70, 118]], { ...FIT.feminine, hugTo: 118 }),
         "M72 84 Q61 89 60 108 L58.8 147 L68.4 147 L70 118 Z",
         "M128 84 Q139 89 140 108 L141.2 147 L131.6 147 L130 118 Z",
         "M57.3 145 H69.5 L69.2 156 H57.7 Z",
@@ -464,14 +786,30 @@ const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
       },
     },
     dress: {
-      parts: ["M73 84 Q100 92 127 84 L123 140 L133 216 Q100 222 67 216 L77 140 Z"],
-      details: line("M77 140 Q100 144 123 140", 1.4, 0.5),
+      parts: [torso("feminine", "M73 84 Q100 92 127 84", armhole("feminine"), 140, (lx) => `L133 216 Q100 222 67 216 L${lx} 140`)],
+      details: line(`M${r1(armX("feminine", 140) + 1.3)} 140 Q100 144 ${r1(200 - armX("feminine", 140) - 1.3)} 140`, 1.4, 0.5),
     },
+    // Knee-length pleated skirt (the mauve-grey skirt's photo): a slight A-line to just below the knee.
     skirt: {
-      parts: ["M78 138 Q100 142 122 138 L133 212 Q100 218 67 212 Z"],
-      details: pleats([82, 91, 100, 109, 118], [75, 87.5, 100, 112.5, 125], 146, 211),
+      parts: ["M78 138 Q100 142 122 138 L130.5 236 Q100 242 69.5 236 Z"],
+      details: (
+        <>
+          {line("M78.6 145 Q100 149 121.4 145", 1.2, 0.45)}
+          {pleats([82, 86.5, 91, 95.5, 100, 104.5, 109, 113.5, 118], [73.5, 80.1, 86.8, 93.4, 100, 106.6, 113.2, 119.9, 126.5], 148, 237)}
+        </>
+      ),
     },
-    trousers: { parts: [FEM_PANTS], details: line("M100 172 V298", 1.2, 0.35) },
+    trousers: {
+      parts: [FEM_PANTS],
+      // Slim, tapered leg (as in the navy plaid trousers' photo). A tartan pair gets a pressed
+      // front crease down each leg, drawn over the pattern so the shape stays crisp.
+      details: ({ paint, dark, light }) => (
+        <>
+          {line("M100 172 V298", 1.2, 0.35)}
+          {paint && <Creases d="M89.6 152 L90.3 298 M110.4 152 L109.7 298" dark={dark} light={light} />}
+        </>
+      ),
+    },
     // v5 high-waisted wide-leg trousers to the floor, creases in a shade of the item colour
     wideleg: {
       parts: ["M77 140 Q100 144 123 140 L129 304 H102 L100 170 L98 304 H71 Z"],
@@ -524,28 +862,33 @@ const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
     pumps: PUMPS,
     boots: BOOTS,
     sneakers: { ...SNEAKERS, scaleX: 0.9 },
-    loafers: { ...LOAFERS, scaleX: 0.9 },
+    loafers: dressShoes("loafers"),
+    oxfords: dressShoes("oxfords"),
+    denim: { ...DENIM, scaleX: 0.88 },
+    overcoat: OVERCOAT,
     bag: BAG,
     tophandle: TOP_HANDLE,
     sunglasses: SUNGLASSES,
+    heartsunglasses: HEART_SUNGLASSES,
     dbblazer: DB_BLAZER,
     suitpants: SUIT_PANTS,
     glasses: TORTOISE_GLASSES,
   },
   masculine: {
-    shell: { parts: [MASC_TORSO] },
+    shell: { parts: [MASC_SHELL] },
     tee: {
-      parts: [
-        "M73 85 Q59 89 57.6 106 L67.6 109 L70.5 96 Z",
-        "M127 85 Q141 89 142.4 106 L132.4 109 L129.5 96 Z",
-        MASC_TORSO,
-      ],
-      details: tuckFolds("M85 140 Q88 146 86 150 M115 140 Q112 146 114 150"),
+      parts: [...MASC_TEE_SLEEVES, MASC_TEE],
+      details: (ctx) => (
+        <>
+          {crewRib("masculine")(ctx)}
+          {tuckFolds("M86 141 Q88.4 146 87 149.4 M114 141 Q111.6 146 113 149.4")}
+        </>
+      ),
     },
     // Button-up on the masculine body: v5 feminine shirt widened to his shoulders and waist
     shirt: {
       parts: [
-        "M73 84 Q86 88.5 93 86.5 L100 100 L107 86.5 Q114 88.5 127 84 L123 150 H77 Z",
+        fitted("masculine", "M73 84 Q86 88.5 93 86.5 L100 100 L107 86.5 Q114 88.5 127 84", [[69, 118]], { ...FIT.masculine, hugTo: 118 }),
         "M73 84 Q59 89 58 108 L56.8 147 L67.4 147 L69 118 Z",
         "M127 84 Q141 89 142 108 L143.2 147 L132.6 147 L131 118 Z",
         "M55.6 145 H68.6 L68.3 156 H56 Z",
@@ -564,14 +907,27 @@ const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
       },
     },
     dress: {
-      parts: ["M72 84 Q100 93 128 84 L123 156 L132 228 Q100 234 68 228 L77 156 Z"],
-      details: line("M77 156 Q100 160 123 156", 1.4, 0.5),
+      parts: [torso("masculine", "M72 84 Q100 93 128 84", armhole("masculine"), 156, (lx) => `L132 228 Q100 234 68 228 L${lx} 156`)],
+      details: line(`M${r1(armX("masculine", 156) + 1.3)} 156 Q100 160 ${r1(200 - armX("masculine", 156) - 1.3)} 156`, 1.4, 0.5),
     },
     skirt: {
-      parts: ["M79 148 Q100 152 121 148 L132 222 Q100 228 68 222 Z"],
-      details: pleats([83, 91.5, 100, 108.5, 117], [76, 88, 100, 112, 124], 156, 221),
+      parts: ["M79 148 Q100 152 121 148 L130 248 Q100 254 70 248 Z"],
+      details: (
+        <>
+          {line("M79.6 155 Q100 159 120.4 155", 1.2, 0.45)}
+          {pleats([83, 87.3, 91.5, 95.8, 100, 104.3, 108.5, 112.8, 117], [74, 80.5, 87, 93.5, 100, 106.5, 113, 119.5, 126], 158, 249)}
+        </>
+      ),
     },
-    trousers: { parts: MASC_PANTS, details: line("M91 162 L91 300 M109 162 L109 300", 1.2, 0.2) },
+    trousers: {
+      parts: MASC_PANTS,
+      details: ({ paint, dark, light }) =>
+        paint ? (
+          <Creases d="M89.6 160 L91 300 M110.4 160 L109 300" dark={dark} light={light} />
+        ) : (
+          line("M91 162 L91 300 M109 162 L109 300", 1.2, 0.2)
+        ),
+    },
     wideleg: {
       parts: ["M78.5 148 Q100 151 121.5 148 L127.5 302 H101.5 L100 176 L98.5 302 H72.5 Z"],
       details: ({ accent }) => (
@@ -631,10 +987,14 @@ const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
     pumps: { ...PUMPS, scaleX: 1.08 },
     boots: { ...BOOTS, scaleX: 1.15 },
     sneakers: SNEAKERS,
-    loafers: LOAFERS,
+    loafers: dressShoes("loafers"),
+    oxfords: dressShoes("oxfords"),
+    denim: DENIM,
+    overcoat: { ...OVERCOAT, scaleX: 1.1 },
     bag: { ...BAG, shift: [-3.5, -3] },
     tophandle: { ...TOP_HANDLE, shift: [3.5, -3] },
     sunglasses: SUNGLASSES,
+    heartsunglasses: HEART_SUNGLASSES,
     // v6 pieces were drawn on the feminine body: widen the blazer to his shoulders
     dbblazer: { ...DB_BLAZER, scaleX: 1.1 },
     suitpants: SUIT_PANTS,
@@ -644,6 +1004,9 @@ const shapes: Record<ModelStyle, Record<GarmentKind, Shape>> = {
 
 // Which layer each kind of garment is drawn in.
 type Layer = "shoes" | "bottom" | "top" | "belt" | "outerwear" | "purse" | "inHand" | "glasses";
+/** Where a kind of garment is drawn; two pieces on the same layer can't both be worn. */
+export const layerOfKind = (kind: GarmentKind) => layerOf[kind];
+
 const layerOf: Record<GarmentKind, Layer> = {
   tee: "top",
   shell: "top",
@@ -661,13 +1024,28 @@ const layerOf: Record<GarmentKind, Layer> = {
   boots: "shoes",
   sneakers: "shoes",
   loafers: "shoes",
+  oxfords: "shoes",
   bag: "purse",
   tophandle: "inHand",
   sunglasses: "glasses",
+  heartsunglasses: "glasses",
   dbblazer: "outerwear",
+  denim: "outerwear",
+  overcoat: "outerwear",
   suitpants: "bottom",
   glasses: "glasses",
 };
+
+/** A pressed crease on a tartan leg: a dark fold with a thin lit edge beside it (shades of the
+ *  tartan's ground). */
+function Creases({ d, dark, light }: { d: string; dark: string; light: string }) {
+  return (
+    <>
+      <path d={d} stroke={dark} strokeWidth={1.1} strokeOpacity={0.9} fill="none" />
+      <path d={d} transform="translate(0.8 0)" stroke={light} strokeWidth={0.5} strokeOpacity={0.8} fill="none" />
+    </>
+  );
+}
 
 // Bottoms whose hem reaches the floor: pumps peek out as pointed toes.
 const LONG_HEMS: GarmentKind[] = ["wideleg", "suitpants"];
@@ -693,6 +1071,77 @@ function Plaid() {
   );
 }
 
+// Tartans for plaid pieces whose photo shows a real cloth, keyed by the item's tagged colour.
+// Each is an SVG <pattern> in model units, so it fills the garment exactly and the outlines and
+// creases drawn on top stay crisp. Fabric rules for all of them: a small sett, darker checks both
+// ways (darker again where they cross, like a woven check), thin lines (0.4-0.8) and overchecks
+// at 50-70% opacity.
+type TartanLine = { at: number; color: string; width: number; opacity: number };
+export type TartanSpec = { base: string; check: string; checkWidth: number; lines: TartanLine[] };
+// One repeat (sett) in model units: small, so it reads as cloth at the model's size.
+const TARTAN_SETT = 12;
+export const TARTANS: Partial<Record<string, TartanSpec>> = {
+  // The Navy Plaid Blazer and Navy Plaid Trousers: navy ground, darker navy checks, thin mustard
+  // lines, one thin red line and faint grey-blue lines per repeat.
+  navy: {
+    base: "#2e3a5c",
+    check: "#1f2742",
+    checkWidth: 4,
+    lines: [
+      { at: 2, color: "#8d97a8", width: 0.4, opacity: 0.5 },
+      { at: 8.6, color: "#8d97a8", width: 0.4, opacity: 0.5 },
+      { at: 6, color: "#c9a24a", width: 0.6, opacity: 0.7 },
+      { at: 10.8, color: "#b5413a", width: 0.5, opacity: 0.6 },
+    ],
+  },
+  // The Burgundy Plaid Trousers, from their photo: a muted wine-brown ground with darker brown
+  // checks, paired pale lilac lines, a cream line and a faint rust line.
+  burgundy: {
+    base: "#523a35",
+    check: "#3a2724",
+    checkWidth: 4.5,
+    lines: [
+      { at: 6.4, color: "#c3aabf", width: 0.45, opacity: 0.65 },
+      { at: 7.6, color: "#c3aabf", width: 0.45, opacity: 0.65 },
+      { at: 1.6, color: "#e6dac6", width: 0.5, opacity: 0.55 },
+      { at: 10.4, color: "#8e4a3c", width: 0.6, opacity: 0.6 },
+    ],
+  },
+};
+/** The tartan to draw for a plaid piece, if its colour has one (else the generic plaid lines). */
+export const tartanOf = (color: string, pattern: Pattern) => (pattern === "plaid" ? TARTANS[color] : undefined);
+
+/**
+ * `<pattern id={id}>` for a tartan. Every piece of one tartan uses the same grid in model space,
+ * so the navy blazer and trousers line up as one fabric; `transform` cancels a piece's own
+ * transform (e.g. the masculine blazer's 1.1 horizontal scale). Also used by GarmentArt.
+ */
+export function Tartan({ id, spec, transform }: { id: string; spec: TartanSpec; transform?: string }) {
+  const S = TARTAN_SETT;
+  return (
+    <defs>
+      <pattern id={id} patternUnits="userSpaceOnUse" width={S} height={S} patternTransform={transform}>
+        <rect width={S} height={S} fill={spec.base} />
+        <rect width={spec.checkWidth} height={S} fill={spec.check} fillOpacity={0.75} />
+        <rect width={S} height={spec.checkWidth} fill={spec.check} fillOpacity={0.75} />
+        {spec.lines.map(({ at, color, width, opacity }) => (
+          <g key={at} stroke={color} strokeWidth={width} strokeOpacity={opacity}>
+            <path d={`M${at} 0 V${S}`} />
+            <path d={`M0 ${at} H${S}`} />
+          </g>
+        ))}
+      </pattern>
+    </defs>
+  );
+}
+
+/** The inverse of a shape's transform, so its tartan stays on the shared model-space grid. */
+const untransformOf = (shape: Shape) => {
+  const s = shape.scaleX ?? 1;
+  const [dx, dy] = shape.shift ?? [0, 0];
+  return s !== 1 || dx || dy ? `matrix(${1 / s} 0 0 1 ${-(100 * (1 - s) + dx) / s} ${-dy})` : undefined;
+};
+
 function Stripes() {
   const ys = Array.from({ length: 39 }, (_, i) => 14 + i * 8);
   return (
@@ -715,9 +1164,9 @@ function PieceView({ piece, ctx, pattern, clipId }: { piece: Piece; ctx: Ctx; pa
     <>
       {render(piece.under, ctx)}
       {piece.parts.map((d) => (
-        <path key={d} d={d} fill={ctx.fill} />
+        <path key={d} d={d} fill={ctx.paint ?? ctx.fill} />
       ))}
-      {pattern !== "solid" && (
+      {pattern !== "solid" && !ctx.paint && (
         <>
           <defs>
             <clipPath id={clipId}>
@@ -740,12 +1189,31 @@ function PieceView({ piece, ctx, pattern, clipId }: { piece: Piece; ctx: Ctx; pa
   );
 }
 
+/** A garment's model drawing on its own, for GarmentArt thumbnails: body, sleeves and collar in
+ *  the model's 200 x 330 space. `canvas` fills the open V, so it reads as the tile behind it. */
+export function GarmentPiece({ kind, color, pattern, id, canvas }: { kind: GarmentKind; color: string; pattern: Pattern; id: string; canvas: string }) {
+  const shape = shapes.feminine[kind];
+  const tartan = tartanOf(color, pattern);
+  const fill = tartan ? tartan.base : (garmentColors[color as keyof typeof garmentColors] ?? WHITE);
+  const paint = tartan ? `url(#${id}-tartan)` : undefined;
+  const ctx: Ctx = { fill, accent: accentOf(fill), ...shadesOf(fill), skin: canvas, id, paint, tartan, masc: true };
+  return (
+    <>
+      {tartan && <Tartan id={`${id}-tartan`} spec={tartan} />}
+      <PieceView piece={shape} ctx={ctx} pattern={pattern} clipId={id} />
+      {shape.over && <PieceView piece={shape.over} ctx={ctx} pattern={pattern} clipId={`${id}-over`} />}
+      {shape.collar && <PieceView piece={shape.collar} ctx={ctx} pattern={pattern} clipId={`${id}-collar`} />}
+    </>
+  );
+}
+
 type Worn = { shape: Shape; ctx: Ctx; pattern: Pattern; clipId: string };
 
 function Garment({ worn }: { worn: Worn | null }) {
   if (!worn) return null;
   return (
     <g transform={transformOf(worn.shape)}>
+      {worn.ctx.tartan && <Tartan id={`${worn.clipId}-tartan`} spec={worn.ctx.tartan} transform={untransformOf(worn.shape)} />}
       <PieceView piece={worn.shape} ctx={worn.ctx} pattern={worn.pattern} clipId={worn.clipId} />
       {worn.shape.over && (
         <PieceView piece={worn.shape.over} ctx={worn.ctx} pattern={worn.pattern} clipId={`${worn.clipId}-over`} />
@@ -767,11 +1235,14 @@ function Collar({ worn }: { worn: Worn | null }) {
 // ---------------------------------------------------------------------------------------------
 // Head, face and hair (design/model_v5/model_reference.html)
 
-function Head({ style, skin }: { style: ModelStyle; skin: string }) {
+// `ears`: "own" = the masculine model's ears (Short), "reference" = the hairstyle reference's
+// ears (ponytail, bun, side part, brush up), "none" = hidden under the hair.
+function Head({ style, skin, ears }: { style: ModelStyle; skin: string; ears: "own" | "reference" | "none" }) {
   const neck = body[style].neck;
   return (
     <>
-      {style === "masculine" && (
+      {ears === "reference" && <Ears skin={skin} />}
+      {ears === "own" && (
         <>
           <ellipse cx="82" cy="51" rx="3" ry="5" fill={skin} {...stroke} />
           <ellipse cx="118" cy="51" rx="3" ry="5" fill={skin} {...stroke} />
@@ -846,79 +1317,29 @@ function Face({ style, brow }: { style: ModelStyle; brow: string }) {
   );
 }
 
-// Brown's balayage: root colour to 34%, ends colour from 78%, y 18 → 108 in model space.
-function Balayage({ id, color }: { id: string; color: HairSpec }) {
-  return (
-    <defs>
-      <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1={BALAYAGE.y1} x2="0" y2={BALAYAGE.y2}>
-        <stop offset="0" stopColor={color.hair} />
-        <stop offset={BALAYAGE.rootUntil} stopColor={color.hair} />
-        <stop offset={BALAYAGE.endsFrom} stopColor={color.ends} />
-        <stop offset="1" stopColor={color.ends} />
-      </linearGradient>
-    </defs>
-  );
-}
-
-// `fill` is the balayage gradient's url for Brown, otherwise the plain root colour.
-function HairBack({ style, fill }: { style: ModelStyle; fill: string }) {
-  if (style !== "feminine") return null;
-  return <path d={FEM_HAIR_BACK} fill={fill} {...stroke} />;
-}
-
-function HairFront({ style, color, fill }: { style: ModelStyle; color: HairSpec; fill: string }) {
-  if (style === "masculine") {
-    return (
-      <>
-        <path
-          d="M81.5 47 Q79 24 100 22 Q121 23 118.5 47 Q117 37 112 34 Q100 37 88 34 Q83 37 81.5 47 Z"
-          fill={color.hair}
-          {...stroke}
-        />
-        <path
-          d="M88 30 Q96 25 106 25.5 Q113 26.5 115.5 31 M85 37 Q84 41 83.5 44 M116 37 Q116.5 41 117 44"
-          stroke={color.strand}
-          strokeWidth={1.4}
-          fill="none"
-          strokeLinecap="round"
-        />
-      </>
-    );
-  }
-  // Front sections, strand lines (highlight colour; the two short ones in the ends colour),
-  // cheekbone swoops, then the side part.
+// The masculine Short hair, the one style still drawn here (the others are in ./hairstyles).
+function ShortHair({ color }: { color: HairSpec }) {
   return (
     <>
-      {FEM_HAIR_FRONT.map((d) => (
-        <path key={d} d={d} fill={fill} {...stroke} />
-      ))}
-      {FEM_HAIR_STRANDS.map(({ d, tone, opacity }) => (
-        <path
-          key={d}
-          d={d}
-          stroke={tone === "ends" ? (color.ends ?? color.hair) : color.strand}
-          strokeWidth={1.15}
-          fill="none"
-          strokeLinecap="round"
-          strokeOpacity={opacity}
-        />
-      ))}
-      {FEM_HAIR_SWOOPS.map((d) => (
-        <path key={d} d={d} stroke={INK} strokeWidth={1} fill="none" strokeOpacity={0.4} />
-      ))}
-      <path d={FEM_HAIR_PART} stroke={color.strand} strokeWidth={1.2} fill="none" />
+      <path d="M81.5 47 Q79 24 100 22 Q121 23 118.5 47 Q117 37 112 34 Q100 37 88 34 Q83 37 81.5 47 Z" fill={color.hair} {...stroke} />
+      <path
+        d="M88 30 Q96 25 106 25.5 Q113 26.5 115.5 31 M85 37 Q84 41 83.5 44 M116 37 Q116.5 41 117 44"
+        stroke={color.strand}
+        strokeWidth={1.4}
+        fill="none"
+        strokeLinecap="round"
+      />
     </>
   );
 }
 
 // Plain base layers for an empty Top / Bottom slot, so the model is never drawn bare.
-const baseShapes: Record<ModelStyle, { top: Shape; bottom: Shape }> = {
+// (An empty Top slot gets the white tee instead; see `whiteTee` in Model.)
+const baseShapes: Record<ModelStyle, { bottom: Shape }> = {
   feminine: {
-    top: { parts: [FEM_TORSO] },
     bottom: { parts: ["M78 138 Q100 142 122 138 L124 180 H101.5 L100 170 L98.5 180 H76 Z"] },
   },
   masculine: {
-    top: { parts: [MASC_TORSO] },
     bottom: { parts: ["M79 148 H121 L123 188 H101.5 L100 178 L98.5 188 H77 Z"] },
   },
 };
@@ -928,25 +1349,27 @@ const baseShapes: Record<ModelStyle, { top: Shape; bottom: Shape }> = {
 interface Props {
   style: ModelStyle;
   skinTone: SkinTone;
-  /** Defaults to Brown, the only colour with balayage ends. */
+  /** Defaults to Brown, the only colour with lighter ends. */
   hairColor?: HairColor;
+  /** The chosen hairstyle for each body; the model wears the one for `style`. */
+  hairstyles?: Partial<Hairstyles>;
   outfit: ModelOutfit;
   className?: string;
 }
 
-export default function Model({ style, skinTone, hairColor = DEFAULT_HAIR, outfit, className }: Props) {
+export default function Model({ style, skinTone, hairColor = DEFAULT_HAIR, hairstyles = DEFAULT_HAIRSTYLES, outfit, className }: Props) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const b = body[style];
+  const masc = style === "masculine";
   const hair = hairSpec(hairColor);
-  // The gradient id is per Model instance, so several models on one page don't share one.
-  const balayageId = `model-${uid}-balayage`;
-  const hairFill = style === "feminine" && hair.ends ? `url(#${balayageId})` : hair.hair;
+  // Short is drawn here (ShortHair); every other style comes from ./hairstyles.
+  const hairstyle = hairstyleFor(style, hairstyles);
+  const styled = hairLayers(hairstyle, { hair: hair.hair, hi: hair.strand, ends: hair.ends }, `model-${uid}-hair`);
+  const ears = styled ? (styled.ears ? "reference" : "none") : masc ? "own" : "none";
 
   // Draw by garment kind, not by slot, so e.g. a bag or sunglasses in "Accessory" lands right.
   const byLayer: Partial<Record<Layer, ClothingItem>> = {};
-  for (const item of Object.values(outfit)) {
-    if (item) byLayer[layerOf[item.kind]] ??= item;
-  }
+  for (const item of outfit) byLayer[layerOf[item.kind]] ??= item;
   const wearingDress = byLayer.top?.kind === "dress";
   if (wearingDress) delete byLayer.bottom; // a dress covers the bottom slot
   const longHem = !!byLayer.bottom && LONG_HEMS.includes(byLayer.bottom.kind);
@@ -954,43 +1377,64 @@ export default function Model({ style, skinTone, hairColor = DEFAULT_HAIR, outfi
   const wear = (layer: Layer): Worn | null => {
     const item = byLayer[layer];
     if (!item) return null;
-    const fill = garmentColors[item.color] ?? "#ffffff";
+    const tartan = tartanOf(item.color, item.pattern);
+    const fill = tartan ? tartan.base : (garmentColors[item.color] ?? "#ffffff");
     const shape = item.kind === "pumps" && longHem ? POINTED_PUMPS : shapes[style][item.kind];
     const clipId = `model-${uid}-${layer}`;
-    const ctx = { fill, accent: accentOf(fill), ...shadesOf(fill), skin: skinTone, id: clipId };
+    const paint = tartan ? `url(#${clipId}-tartan)` : undefined;
+    const ctx: Ctx = { fill, accent: accentOf(fill), ...shadesOf(fill), skin: skinTone, id: clipId, paint, tartan, masc };
     return { shape, ctx, pattern: item.pattern, clipId };
   };
-  const base = (which: "top" | "bottom"): Worn => ({
+  const base = (which: "bottom"): Worn => ({
     shape: baseShapes[style][which],
-    ctx: { fill: BASE, accent: BASE, dark: BASE, light: BASE, skin: skinTone, id: `model-${uid}-base-${which}` },
+    ctx: { fill: BASE, accent: BASE, dark: BASE, light: BASE, skin: skinTone, id: `model-${uid}-base-${which}`, masc },
     pattern: "solid",
     clipId: `model-${uid}-base-${which}`,
   });
 
   const shoes = wear("shoes");
-  const top = wear("top") ?? base("top");
-  const bottom = wearingDress ? null : (wear("bottom") ?? base("bottom"));
   const outerwear = wear("outerwear");
+  // No top worn (including with the outerwear hidden or removed): each body's white tee, with
+  // shoulders, short sleeves and a crew neckline, so the arms and neck join the body as they do
+  // under any other top. Under a blazer or coat the masculine model shows it in the V; the
+  // feminine model keeps her bare V (drawn over it by the collar).
+  const whiteTee: Worn = {
+    shape: shapes[style].tee,
+    ctx: { fill: WHITE, accent: accentOf(WHITE), ...shadesOf(WHITE), skin: skinTone, id: `model-${uid}-tee`, masc },
+    pattern: "solid",
+    clipId: `model-${uid}-tee`,
+  };
+  const top = wear("top") ?? whiteTee;
+  const bottom = wearingDress ? null : (wear("bottom") ?? base("bottom"));
+  const fitted = outerwear?.shape.fitted ? { shape: outerwear.shape, hem: outerwear.shape.fitted.hem } : null;
+  const underClip = `model-${uid}-under`;
+  // What shows in an open V: the top worn under the outerwear (bare skin when there's none).
+  if (outerwear && (byLayer.top || (masc && top === whiteTee))) {
+    outerwear.ctx.inner = byLayer.top
+      ? { fill: garmentColors[byLayer.top.color] ?? WHITE, kind: byLayer.top.kind }
+      : { fill: WHITE, kind: "tee" };
+  }
 
   // Describe only what's drawn (e.g. not a bottom hidden under a dress), in outfit order.
   const drawn = new Set(Object.values(byLayer));
-  const names = Object.values(outfit)
-    .filter((i): i is ClothingItem => !!i && drawn.has(i))
+  const names = outfit
+    .filter((i) => drawn.has(i))
     .map((i) => i.name.toLowerCase());
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-  const label = `Drawing of a ${style} model wearing ${list ?? "a plain base layer"}`;
+  const label = `Drawing of a ${style} model with ${hairstyleInfo(style, hairstyle).phrase}, wearing ${list ?? "a plain base layer"}`;
 
   return (
     <svg viewBox="0 0 200 330" role="img" aria-label={label} className={className ?? "block h-full w-full"}>
       <ellipse cx="100" cy="316" rx="50" ry="7" fill={INK} fillOpacity={0.12} />
 
-      {style === "feminine" && hair.ends && <Balayage id={balayageId} color={hair} />}
-      <HairBack style={style} fill={hairFill} />
+      {styled?.back}
 
       {/* legs and arms, which show under short hems and sleeveless tops */}
       {[...b.legs, ...b.arms].map((d) => (
         <path key={d} d={d} fill={skinTone} {...stroke} />
       ))}
+      {/* skin under the tops, so a neckline or armhole shows the body and the neck meets it */}
+      <path d={CHEST[style]} fill={skinTone} />
 
       {/* shoes (bare feet when none) */}
       {shoes ? (
@@ -1002,9 +1446,23 @@ export default function Model({ style, skinTone, hairColor = DEFAULT_HAIR, outfi
         </>
       )}
 
-      <Garment worn={bottom} />
-      <Garment worn={top} />
-      <Garment worn={wear("belt")} />
+      {/* Under fitted outerwear, the bottom, top (or dress) and belt only show inside its body
+          (the V, the front) and below its side hem. */}
+      {fitted && (
+        <defs>
+          <clipPath id={underClip}>
+            {fitted.shape.parts.map((d) => (
+              <path key={d} d={d} transform={transformOf(fitted.shape)} />
+            ))}
+            <rect x="0" y={fitted.hem} width="200" height={330 - fitted.hem} />
+          </clipPath>
+        </defs>
+      )}
+      <g clipPath={fitted ? `url(#${underClip})` : undefined}>
+        <Garment worn={bottom} />
+        <Garment worn={top} />
+        <Garment worn={wear("belt")} />
+      </g>
       <Garment worn={outerwear} />
       <Garment worn={wear("purse")} />
 
@@ -1014,12 +1472,12 @@ export default function Model({ style, skinTone, hairColor = DEFAULT_HAIR, outfi
 
       <Garment worn={wear("inHand")} />
 
-      <Head style={style} skin={skinTone} />
+      <Head style={style} skin={skinTone} ears={ears} />
       <Collar worn={top} />
       <Collar worn={outerwear} />
       <Face style={style} brow={hair.hair} />
       <Garment worn={wear("glasses")} />
-      <HairFront style={style} color={hair} fill={hairFill} />
+      {styled ? styled.front : <ShortHair color={hair} />}
     </svg>
   );
 }

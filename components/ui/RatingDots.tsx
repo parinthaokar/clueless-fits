@@ -2,8 +2,9 @@
 
 import { cx } from "./cx";
 
-// Five dots: filled raspberry, empty track. Stores the 1–5 "style fit" rating.
-// Pass onChange to make it an interactive radio group; omit it for a read-only display.
+// Five circles: raspberry filled / ink outline empty. Stores the 1–5 "style fit" rating.
+// Pass onChange to make it an interactive radio group (28px circles); omit it for a
+// read-only display (14px).
 interface Props {
   value: number;
   onChange?: (value: number) => void;
@@ -12,14 +13,14 @@ interface Props {
 }
 
 export default function RatingDots({ value, onChange, label = "Style fit rating", className }: Props) {
-  const dot = (n: number) =>
-    cx("block h-4 w-4 rounded-full", n <= value ? "bg-raspberry" : "bg-track");
+  const dot = (n: number, size: string) =>
+    cx("block rounded-full border-[1.5px] border-ink", size, n <= value ? "bg-raspberry" : "bg-transparent");
 
   if (!onChange) {
     return (
-      <div role="img" aria-label={`${label}: ${value} out of 5`} className={cx("flex gap-2", className)}>
+      <div role="img" aria-label={`${label}: ${value} out of 5`} className={cx("flex gap-1.5", className)}>
         {[1, 2, 3, 4, 5].map((n) => (
-          <span key={n} className={dot(n)} />
+          <span key={n} className={dot(n, "h-3.5 w-3.5")} />
         ))}
       </div>
     );
@@ -35,9 +36,9 @@ export default function RatingDots({ value, onChange, label = "Style fit rating"
           aria-checked={n === value}
           aria-label={`${n} out of 5`}
           onClick={() => onChange(n)}
-          className="group rounded-full p-0.5 focus-visible:outline-2 focus-visible:outline-raspberry"
+          className="group rounded-full p-1"
         >
-          <span className={cx(dot(n), "transition-transform group-hover:scale-110")} />
+          <span className={cx(dot(n, "h-7 w-7"), "transition-transform group-hover:scale-110")} />
         </button>
       ))}
     </div>

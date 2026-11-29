@@ -6,7 +6,7 @@
 --   wardrobe_items       <- ClothingItem          (store.closet)
 --   saved_outfits        <- SavedOutfit           (store.saved)
 --   saved_outfit_items   <- OutfitItem            (SavedOutfit.items)
---   user_settings        <- modelStyle, skinTone, hairColor
+--   user_settings        <- modelStyle, skinTone, hairColor, hairstyles
 --
 -- Every row belongs to a Supabase Auth user. Row Level Security lets each user
 -- read and write only their own rows; nothing is public.
@@ -22,6 +22,7 @@ create table if not exists wardrobe_items (
     kind                text not null,          -- GarmentKind: the drawing used when there's no photo
     color               text not null,          -- ColorName (lib/colors.ts)
     pattern             text not null default 'solid' check (pattern in ('solid', 'plaid', 'stripe')),
+    rise                text check (rise in ('high', 'mid')),  -- bottoms: where the waistband sits
     description         text check (length(description) <= 2000),
     photo_path          text,                   -- path in the wardrobe-photos bucket: <user_id>/<file>
     -- What POST /predict said when the piece was added (null if the user picked the category).
@@ -72,8 +73,15 @@ create table if not exists user_settings (
     model_style text check (model_style in ('feminine', 'masculine')),  -- null until picked
     skin_tone   text,                           -- one of SKIN_TONES in components/Model.tsx
     hair_color  text,                           -- one of HAIR_COLORS ids in components/Model.tsx
+    hairstyles  jsonb,                          -- {"feminine": "...", "masculine": "..."}, ids from components/hairstyles.tsx
     updated_at  timestamptz not null default now()
 );
+-- Added after the table first shipped: safe to re-run on an existing database.
+alter table user_settings add column if not exists hairstyles jsonb;
+alter table wardrobe_items add column if not exists rise text check (rise in ('high', 'mid'));
+-- The Blowout was retired; Curtain bangs replaces it (the app also rewrites this on sign-in).
+update user_settings set hairstyles = jsonb_set(hairstyles, '{feminine}', '"curtain"')
+  where hairstyles->>'feminine' = 'blowout';
 
 -- ---- row level security -----------------------------------------------------
 
